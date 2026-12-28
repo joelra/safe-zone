@@ -63,7 +63,12 @@ public class TrustMenu extends AbstractContainerMenu {
 		for (int row = 0; row < ROWS; row++) {
 			for (int column = 0; column < 9; column++) {
 				int slot = column + row * 9;
-				this.addSlot(new Slot(this.trustContainer, slot, 8 + column * 18, 18 + row * 18) {
+				// 26.4 added a Section argument describing which part of the menu a slot belongs to.
+				//? if >=26.4 {
+				this.addSlot(new Slot(this.trustContainer, slot, 8 + column * 18, 18 + row * 18, Slot.Section.CONTAINER) {
+				//?} else {
+				/*this.addSlot(new Slot(this.trustContainer, slot, 8 + column * 18, 18 + row * 18) {
+				*///?}
 					@Override
 					public boolean mayPickup(Player player) {
 						return false;
@@ -77,7 +82,7 @@ public class TrustMenu extends AbstractContainerMenu {
 			}
 		}
 
-		addPlayerInventory(playerInventory);
+		addStandardInventorySlots(playerInventory, 8, 140);
 		refreshEntries();
 	}
 
@@ -269,19 +274,6 @@ public class TrustMenu extends AbstractContainerMenu {
 				: Component.literal(" ").withStyle(ChatFormatting.WHITE);
 			stack.set(DataComponents.CUSTOM_NAME, name);
 			this.trustContainer.setItem(slot, stack);
-		}
-	}
-
-	private void addPlayerInventory(Inventory playerInventory) {
-		for (int row = 0; row < 3; row++) {
-			for (int column = 0; column < 9; column++) {
-				int slot = column + row * 9 + 9;
-				this.addSlot(new Slot(playerInventory, slot, 8 + column * 18, 140 + row * 18));
-			}
-		}
-
-		for (int column = 0; column < 9; column++) {
-			this.addSlot(new Slot(playerInventory, column, 8 + column * 18, 198));
 		}
 	}
 

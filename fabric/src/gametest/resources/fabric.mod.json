@@ -14,7 +14,8 @@
 			"com.simpleforapanda.safezone.gametest.SmokeGameTest",
 			"com.simpleforapanda.safezone.gametest.ClaimProtectionGameTest",
 			"com.simpleforapanda.safezone.gametest.ExplosionProtectionGameTest",
-			"com.simpleforapanda.safezone.gametest.WindChargeGameTest"
+			"com.simpleforapanda.safezone.gametest.WindChargeGameTest",
+			"com.simpleforapanda.safezone.gametest.CommandGameTest"
 		]
 	},
 	"depends": {

@@ -1,8 +1,8 @@
 package com.simpleforapanda.safezone.command;
 
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -57,25 +57,25 @@ public final class PlayerCommand {
 			.then(Commands.literal("status").executes(PlayerCommand::executeStatus))
 			.then(Commands.literal("list")
 				.executes(context -> executeList(context, 1))
-				.then(Commands.argument("page", IntegerArgumentType.integer(1))
-					.executes(context -> executeList(context, IntegerArgumentType.getInteger(context, "page")))))
+				.then(Commands.argument("page", IntegerArgument.integer(1))
+					.executes(context -> executeList(context, IntegerArgument.getInteger(context, "page")))))
 			.then(Commands.literal("trusted")
 				.executes(context -> executeTrustedList(context, 1))
-				.then(Commands.argument("page", IntegerArgumentType.integer(1))
-					.executes(context -> executeTrustedList(context, IntegerArgumentType.getInteger(context, "page")))))
+				.then(Commands.argument("page", IntegerArgument.integer(1))
+					.executes(context -> executeTrustedList(context, IntegerArgument.getInteger(context, "page")))))
 			.then(Commands.literal("here").executes(PlayerCommand::executeHere))
 			.then(Commands.literal("info")
 				.executes(PlayerCommand::executeHere)
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestAccessibleClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.accessibleClaimIds())
 					.executes(PlayerCommand::executeInfo)))
 			.then(Commands.literal("trust")
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestOwnedClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.ownedClaimIds())
 					.executes(PlayerCommand::executeTrustMenu)))
 			.then(Commands.literal("remove")
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestOwnedClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.ownedClaimIds())
 					.executes(PlayerCommand::executeRemove)))
 			.then(Commands.literal("show").executes(PlayerCommand::executeShow));
 	}
@@ -162,12 +162,12 @@ public final class PlayerCommand {
 
 	private static int executeInfo(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
 		ServerPlayer player = context.getSource().getPlayerOrException();
-		return sendClaimInfo(context.getSource(), player, getAccessibleClaim(player, StringArgumentType.getString(context, "claimId")));
+		return sendClaimInfo(context.getSource(), player, getAccessibleClaim(player, StringArgument.getString(context, "claimId")));
 	}
 
 	private static int executeTrustMenu(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
 		ServerPlayer player = context.getSource().getPlayerOrException();
-		ClaimData claim = getOwnedClaim(player, StringArgumentType.getString(context, "claimId"));
+		ClaimData claim = getOwnedClaim(player, StringArgument.getString(context, "claimId"));
 		MenuProvider provider = new SimpleMenuProvider(
 			(syncId, inventory, menuPlayer) -> new TrustMenu(syncId, inventory, player, claim.claimId, claimManager),
 			Component.literal(SafeZoneText.TRUST_MENU_TITLE)
@@ -178,7 +178,7 @@ public final class PlayerCommand {
 
 	private static int executeRemove(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
 		ServerPlayer player = context.getSource().getPlayerOrException();
-		ClaimData claim = getOwnedClaim(player, StringArgumentType.getString(context, "claimId"));
+		ClaimData claim = getOwnedClaim(player, StringArgument.getString(context, "claimId"));
 		long now = System.currentTimeMillis();
 		PendingClaimRemoval pending = PENDING_REMOVALS.get(player.getUUID());
 		if (pending == null || !pending.matches(claim.claimId, now)) {

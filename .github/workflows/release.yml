@@ -65,8 +65,8 @@ jobs:
           mkdir dist
           find fabric/versions paper/versions -path "*/build/libs/*.jar" ! -name "*-sources.jar" -exec cp {} dist/ \;
           ls -la dist/
-          # One Fabric + one Paper jar per Minecraft version (1.21.11, 26.1.2, 26.2, 26.3).
-          test "$(ls dist/*.jar | wc -l)" -eq 8
+          # One Fabric + one Paper jar per Minecraft version (1.21.11, 26.1.2, 26.2, 26.3, 26.4.1).
+          test "$(ls dist/*.jar | wc -l)" -eq 10
 
       - name: Create GitHub release
         env:

@@ -7,10 +7,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
+//? if <26.4
+/*import net.minecraft.world.entity.player.Player;*/
 import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.AbstractWindCharge;
 import net.minecraft.world.level.ServerExplosion;
-import net.minecraft.world.phys.Vec3;
+//? if <26.4
+/*import net.minecraft.world.phys.Vec3;*/
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,7 +21,8 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
-import java.util.Map;
+//? if <26.4
+/*import java.util.Map;*/
 
 @Mixin(ServerExplosion.class)
 public abstract class ServerExplosionMixin {
@@ -56,9 +59,23 @@ public abstract class ServerExplosionMixin {
 		return entity.hurtServer(level, damageSource, damage);
 	}
 
-	// 26.3 routes explosion knockback through Entity.pushFromExplosion instead of push.
-	//? if >=26.3 {
+	// Knockback hooks differ per version, but all decide per affected entity:
+	// - 26.4+ gates both the server-side push and the player's knockback packet on isPushedByExplosions.
+	// - 26.3 pushes through Entity.pushFromExplosion, older versions through Entity.push; both
+	//   collect player knockback in the hitPlayers map instead.
+	//? if >=26.4 {
 	@Redirect(
+		method = "hurtEntities",
+		at = @At(
+			value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/Entity;isPushedByExplosions()Z"
+		)
+	)
+	private boolean safezone$blockClaimExplosionMovement(Entity entity) {
+		return entity.isPushedByExplosions() && !safezone$shouldBlockMovement(entity);
+	}
+	//?} else if >=26.3 {
+	/*@Redirect(
 		method = "hurtEntities",
 		at = @At(
 			value = "INVOKE",
@@ -72,7 +89,7 @@ public abstract class ServerExplosionMixin {
 
 		entity.pushFromExplosion(pushVector);
 	}
-	//?} else {
+	*///?} else {
 	/*@Redirect(
 		method = "hurtEntities",
 		at = @At(
@@ -89,7 +106,8 @@ public abstract class ServerExplosionMixin {
 	}
 	*///?}
 
-	@Redirect(
+	//? if <26.4 {
+	/*@Redirect(
 		method = "hurtEntities",
 		at = @At(
 			value = "INVOKE",
@@ -109,6 +127,7 @@ public abstract class ServerExplosionMixin {
 
 		return hitPlayers.put(targetPlayer, knockbackVector);
 	}
+	*///?}
 
 	// Wind charges (and Breeze wind bursts) are a movement mechanic, not block griefing —
 	// by default their knockback is never suppressed (issues #5 and #6); admins can opt
