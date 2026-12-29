@@ -36,7 +36,6 @@ public final class FabricRuntime {
 	}
 
 	public void save() {
-		this.services.configManager().save();
 		this.services.claimManager().save();
 		this.services.notificationManager().save();
 	}

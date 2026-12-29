@@ -1,8 +1,8 @@
 package com.simpleforapanda.safezone.command;
 
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -24,6 +24,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.world.entity.Relative;
@@ -40,6 +41,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class AdminCommand {
 	private static final int CLAIMS_PER_PAGE = 10;
+	// Must stay a vanilla PermissionCheck: 26.4+ serializes command requirements and rejects arbitrary predicates.
+	private static final PermissionCheck ADMIN_PERMISSION =
+		new PermissionCheck.Require(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS));
 	private static final long REMOVE_ALL_CONFIRM_WINDOW_MILLIS = 10_000L;
 	private static final SimpleCommandExceptionType CLAIM_NOT_FOUND = new SimpleCommandExceptionType(Component.literal(SafeZoneText.CLAIM_NOT_FOUND));
 	private static final SimpleCommandExceptionType PROFILE_NOT_FOUND = new SimpleCommandExceptionType(Component.literal(SafeZoneText.PROFILE_NOT_FOUND));
@@ -71,59 +75,59 @@ public final class AdminCommand {
 
 	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> createRoot(String literal) {
 		return Commands.literal(literal)
-			.requires(source -> source.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS)))
+			.requires(Commands.hasPermission(ADMIN_PERMISSION))
 			.executes(AdminCommand::executeHelp)
 			.then(Commands.literal("help").executes(AdminCommand::executeHelp))
 			.then(Commands.literal("status").executes(AdminCommand::executeStatus))
 			.then(Commands.literal("list")
 				.executes(context -> executeList(context, 1))
-				.then(Commands.argument("page", IntegerArgumentType.integer(1))
-					.executes(context -> executeList(context, IntegerArgumentType.getInteger(context, "page"))))
+				.then(Commands.argument("page", IntegerArgument.integer(1))
+					.executes(context -> executeList(context, IntegerArgument.getInteger(context, "page"))))
 				.then(Commands.literal("owner")
 					.then(Commands.argument("player", GameProfileArgument.gameProfile())
 						.executes(context -> executeListOwner(context, 1))
-						.then(Commands.argument("page", IntegerArgumentType.integer(1))
-							.executes(context -> executeListOwner(context, IntegerArgumentType.getInteger(context, "page"))))))
+						.then(Commands.argument("page", IntegerArgument.integer(1))
+							.executes(context -> executeListOwner(context, IntegerArgument.getInteger(context, "page"))))))
 				.then(Commands.literal("trusted")
 					.then(Commands.argument("player", GameProfileArgument.gameProfile())
 						.executes(context -> executeListTrusted(context, 1))
-						.then(Commands.argument("page", IntegerArgumentType.integer(1))
-							.executes(context -> executeListTrusted(context, IntegerArgumentType.getInteger(context, "page")))))))
+						.then(Commands.argument("page", IntegerArgument.integer(1))
+							.executes(context -> executeListTrusted(context, IntegerArgument.getInteger(context, "page")))))))
 			.then(Commands.literal("info")
 				.executes(AdminCommand::executeInfoAtCurrentPosition)
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestAllClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.allClaimIds())
 					.executes(AdminCommand::executeInfo)))
 			.then(Commands.literal("remove")
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestAllClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.allClaimIds())
 					.executes(AdminCommand::executeRemove)))
 			.then(Commands.literal("removeall")
 				.then(Commands.argument("player", GameProfileArgument.gameProfile())
 					.executes(AdminCommand::executeRemoveAll)))
 			.then(Commands.literal("transfer")
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestAllClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.allClaimIds())
 					.then(Commands.argument("player", GameProfileArgument.gameProfile())
 						.executes(AdminCommand::executeTransfer))))
 			.then(Commands.literal("trust")
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestAllClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.allClaimIds())
 					.then(Commands.argument("player", GameProfileArgument.gameProfile())
 						.executes(context -> executeTrust(context, true)))))
 			.then(Commands.literal("untrust")
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestAllClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.allClaimIds())
 					.then(Commands.argument("player", GameProfileArgument.gameProfile())
 						.executes(context -> executeTrust(context, false)))))
 			.then(Commands.literal("tp")
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestAllClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.allClaimIds())
 					.executes(AdminCommand::executeTp)))
 			.then(Commands.literal("inspect")
 				.executes(AdminCommand::executeInspect)
-				.then(Commands.argument("claimId", StringArgumentType.word())
-					.suggests(suggestionHelper::suggestAllClaimIds)
+				.then(Commands.argument("claimId", StringArgument.word())
+					.suggests(suggestionHelper.allClaimIds())
 					.executes(AdminCommand::executeInspectClaim)))
 			.then(Commands.literal("notifications")
 				.executes(AdminCommand::executeNotifications)
@@ -139,7 +143,7 @@ public final class AdminCommand {
 					.executes(AdminCommand::executeGiveWand)))
 			.then(Commands.literal("limits")
 				.then(Commands.argument("player", GameProfileArgument.gameProfile())
-					.then(Commands.argument("maxClaims", IntegerArgumentType.integer(1))
+					.then(Commands.argument("maxClaims", IntegerArgument.integer(1))
 						.executes(AdminCommand::executeLimits))));
 	}
 
@@ -422,7 +426,7 @@ public final class AdminCommand {
 	private static int executeLimits(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
 		CommandSourceStack source = context.getSource();
 		NameAndId target = getSingleProfile(context, "player");
-		int maxClaims = IntegerArgumentType.getInteger(context, "maxClaims");
+		int maxClaims = IntegerArgument.getInteger(context, "maxClaims");
 		claimManager.setPlayerLimit(target.id(), maxClaims);
 		auditLogger.logAdminAction(source.getTextName(), "LIMITS", "-", "player=" + target.name() + " maxClaims=" + maxClaims);
 		source.sendSuccess(() -> CommandTextHelper.statusLine("LIMIT", ChatFormatting.GREEN,
@@ -435,7 +439,7 @@ public final class AdminCommand {
 	}
 
 	private static ClaimData getClaim(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-		String claimId = StringArgumentType.getString(context, "claimId");
+		String claimId = StringArgument.getString(context, "claimId");
 		return claimManager.getClaim(claimId).orElseThrow(CLAIM_NOT_FOUND::create);
 	}
 

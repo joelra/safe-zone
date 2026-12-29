@@ -7,7 +7,7 @@ description: Cut a Safe Zone release - finalize the CHANGELOG in end-user voice,
 
 Releases are driven by tags: pushing `vX.Y.Z` triggers `.github/workflows/release.yml`,
 which builds every Minecraft version in clean CI, extracts that version's CHANGELOG
-section as the release notes, and publishes a GitHub release with all eight runtime jars
+section as the release notes, and publishes a GitHub release with all ten runtime jars
 (`SafeZone-{Fabric,Paper}-X.Y.Z+{mc}.jar`). Your job is everything the workflow can't
 judge: the changelog wording, preflight sanity, and the tag itself.
 
@@ -62,8 +62,8 @@ git push origin vX.Y.Z
 ## 5. Watch and verify
 
 - Watch the Release workflow run (`gh run watch`).
-- When it finishes, verify the release page: correct notes, exactly eight jars
-  (4 Fabric + 4 Paper, one per Minecraft version), tag marked Latest.
+- When it finishes, verify the release page: correct notes, exactly ten jars
+  (5 Fabric + 5 Paper, one per Minecraft version), tag marked Latest.
 - Link the release to the user.
 
 ## 6. Modrinth publication
@@ -76,11 +76,11 @@ update `docs/MODRINTH.md` (the tracked copy of the Modrinth project body,
 condensed from README.md — verify command tables against the actual command
 registrars, not just the README) and hand it over for pasting.
 
-**Version entries** — one per jar, eight total. Provide a metadata table:
+**Version entries** — one per jar, ten total. Provide a metadata table:
 
 | Jar | Loader | Game versions | Version number |
 | --- | --- | --- | --- |
-| `SafeZone-Fabric-X.Y.Z+<mc>.jar` | Fabric | exactly `<mc>` (mixins pin the patch version; `+26.1.2` covers 26.1–26.1.2) | `X.Y.Z+<mc>` |
+| `SafeZone-Fabric-X.Y.Z+<mc>.jar` | Fabric | exactly `<mc>` (mixins pin the patch version; `+26.1.2` covers 26.1–26.1.2, `+26.4.1` covers 26.4–26.4.1) | `X.Y.Z+<mc>` |
 | `SafeZone-Paper-X.Y.Z+<mc>.jar` | Paper | the whole line the jar's `api-version` + compile surface supports (e.g. `+1.21.11` → all of 1.21.x — verified by compiling against the line's oldest paper-api) | `X.Y.Z+<mc>` |
 
 All channel **Release**, environment **server-only**; Fabric entries declare

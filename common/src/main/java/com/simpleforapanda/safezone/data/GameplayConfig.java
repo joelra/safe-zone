@@ -13,6 +13,8 @@ public class GameplayConfig {
 	public static final int DEFAULT_WAND_REMOVE_CONFIRM_SECONDS = 5;
 	public static final int DEFAULT_COMMAND_REMOVE_CONFIRM_SECONDS = 10;
 	public static final int DEFAULT_WAND_SELECTION_RANGE_BLOCKS = 64;
+	/** The maximum vanilla render distance, in blocks. */
+	public static final int MAX_WAND_SELECTION_RANGE_BLOCKS = 512;
 	public static final int DEFAULT_WAND_OUTLINE_STEP = 4;
 	public static final int DEFAULT_WAND_CONFIRM_DISPLAY_SECONDS = 3;
 
@@ -68,7 +70,8 @@ public class GameplayConfig {
 		if (this.commandRemoveConfirmSeconds < 1) {
 			this.commandRemoveConfirmSeconds = DEFAULT_COMMAND_REMOVE_CONFIRM_SECONDS;
 		}
-		if (this.wandSelectionRangeBlocks < 1) {
+		// 0 is valid: it selects the maximum range.
+		if (this.wandSelectionRangeBlocks < 0) {
 			this.wandSelectionRangeBlocks = DEFAULT_WAND_SELECTION_RANGE_BLOCKS;
 		}
 		if (this.wandOutlineStep < 1) {
@@ -96,11 +99,13 @@ public class GameplayConfig {
 
 	/**
 	 * Returns the effective wand selection range in blocks.
-	 * A configured value of {@code 0} means unlimited, resolved here to 512 blocks
-	 * (the maximum vanilla render distance), which is the largest safe raycast distance.
+	 * A configured value of {@code 0} means {@link #MAX_WAND_SELECTION_RANGE_BLOCKS}, which
+	 * also caps larger values. Always use this instead of reading the raw setting.
 	 */
-	public double effectiveWandSelectionRange() {
-		return this.wandSelectionRangeBlocks == 0 ? 512.0 : this.wandSelectionRangeBlocks;
+	public int effectiveWandSelectionRange() {
+		return this.wandSelectionRangeBlocks == 0
+			? MAX_WAND_SELECTION_RANGE_BLOCKS
+			: Math.min(this.wandSelectionRangeBlocks, MAX_WAND_SELECTION_RANGE_BLOCKS);
 	}
 
 	public long wandRemoveConfirmWindowMillis() {

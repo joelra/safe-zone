@@ -22,6 +22,15 @@ stonecutter {
     replacements.string(stonecutter.current.parsed < "26.1") {
         replace("ContainerInput", "ClickType")
     }
+
+    // 26.4 only registers Minecraft's own serializable wrappers of the Brigadier argument
+    // types. They mirror the originals' static methods, so older versions just swap names.
+    replacements.string(stonecutter.current.parsed < "26.4") {
+        for (type in listOf("Integer", "String")) {
+            replace("net.minecraft.commands.arguments.${type}Argument;", "com.mojang.brigadier.arguments.${type}ArgumentType;")
+            replace("${type}Argument.", "${type}ArgumentType.")
+        }
+    }
 }
 
 // The shared `common` module is pure Java (no Minecraft/version-specific code), so we

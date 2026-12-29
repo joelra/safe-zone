@@ -7,13 +7,13 @@
 
 ----
 
-![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%20%7C%2026.1%20%7C%2026.2%20%7C%2026.3-3C8527)
+![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%20%7C%2026.1%20%7C%2026.2%20%7C%2026.3%20%7C%2026.4-3C8527)
 ![Mod Loader](https://img.shields.io/badge/Mod%20Loader-Fabric%20|%20Paper-blue.svg)
 ![Environment](https://img.shields.io/badge/Environment-Server%20Only-4051b5)
 ![Java](https://img.shields.io/badge/Java-21%2B%20(1.21.11)%20%2F%2025%20(26.x)-e76f00)
 ![License MIT](https://img.shields.io/badge/License-MIT-lightgrey)
 
-Safe Zone is a **server-only** Fabric and Paper land-claim mod for **Minecraft 1.21.11, 26.1, 26.2, and 26.3**. Players protect builds with a configurable vanilla claim wand (**Golden Hoe** by default), admins manage claims with `/sz`, and **unmodded clients can still join and use the full workflow**.
+Safe Zone is a **server-only** Fabric and Paper land-claim mod for **Minecraft 1.21.11, 26.1, 26.2, 26.3, and 26.4**. Players protect builds with a configurable vanilla claim wand (**Golden Hoe** by default), admins manage claims with `/sz`, and **unmodded clients can still join and use the full workflow**.
 
 ## Highlights
 
@@ -27,10 +27,11 @@ Safe Zone is a **server-only** Fabric and Paper land-claim mod for **Minecraft 1
 
 ## Requirements
 
-Each release ships **one jar per Minecraft version** — pick the file matching your server (the `+26.1.2` jars cover all of 26.1.x):
+Each release ships **one jar per Minecraft version** — pick the file matching your server (the `+26.4.1` jars cover all of 26.4.x, the `+26.1.2` jars all of 26.1.x):
 
 | Your server | Jar | Java |
 | --- | --- | --- |
+| Minecraft 26.4 / 26.4.1 | `...+26.4.1.jar` | 25 |
 | Minecraft 26.3 | `...+26.3.jar` | 25 |
 | Minecraft 26.2 | `...+26.2.jar` | 25 |
 | Minecraft 26.1 / 26.1.1 / 26.1.2 | `...+26.1.2.jar` | 25 |
@@ -125,7 +126,7 @@ Safe Zone stores gameplay and ops settings together in one pretty-printed `confi
 - `windChargeKnockbackInClaims` — `true`; set `false` to suppress wind-charge knockback for players standing inside claims (the wilderness is never affected)
 - `wandRemoveConfirmSeconds` — `5`
 - `commandRemoveConfirmSeconds` — `10`
-- `wandSelectionRangeBlocks` — `30`; `0` uses the maximum supported range
+- `wandSelectionRangeBlocks` — `64`; `0` uses the maximum (512). Higher values cost more server time for each player holding the wand, so on busy servers raise it only as far as your claim sizes need
 
 ### Ops defaults
 
@@ -138,7 +139,7 @@ Safe Zone stores gameplay and ops settings together in one pretty-printed `confi
 
 - Claims are **Overworld-only** and **full-height columns**
 - All JSON state saves atomically; config JSON stays pretty-printed, runtime state is compact
-- `/sz reload` reloads `config.json` and data
+- `/sz reload` reloads `config.json` and data (Minecraft's own `/reload` does not)
 
 ## Protection coverage
 

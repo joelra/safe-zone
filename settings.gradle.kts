@@ -16,9 +16,9 @@ plugins {
     // Loom + loom-back-compat are only applied in the `fabric` branch. Declaring them
     // here (apply false) puts them on the classpath via pluginManagement repositories
     // so node buildscripts can resolve them without their own repository blocks.
-    id("dev.kikugie.loom-back-compat") version "0.4.2" apply false
-    id("net.fabricmc.fabric-loom") version "1.17-SNAPSHOT" apply false
-    id("net.fabricmc.fabric-loom-remap") version "1.17-SNAPSHOT" apply false
+    id("dev.kikugie.loom-back-compat") version "0.4.4" apply false
+    id("net.fabricmc.fabric-loom") version "1.20-SNAPSHOT" apply false
+    id("net.fabricmc.fabric-loom-remap") version "1.20-SNAPSHOT" apply false
 }
 
 dependencyResolutionManagement {
@@ -38,8 +38,8 @@ stonecutter {
 
     create(rootProject) {
         // Supported Minecraft versions.
-        versions("1.21.11", "26.1.2", "26.2", "26.3")
-        vcsVersion = "26.3"
+        versions("1.21.11", "26.1.2", "26.2", "26.3", "26.4.1")
+        vcsVersion = "26.4.1"
 
         branch("common")
         branch("fabric")

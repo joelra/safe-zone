@@ -150,6 +150,9 @@ public final class PaperClaimVisualizationService implements Listener {
 		int z,
 		BlockData state
 	) {
+		if (!world.isChunkLoaded(x >> 4, z >> 4)) {
+			return; // Never load chunks just to draw an outline.
+		}
 		PreviewBlockPos anchorPos = resolveAnchor(world, context, x, z);
 		if (anchorPos != null) {
 			desiredPreview.put(anchorPos, state);
@@ -399,7 +402,7 @@ public final class PaperClaimVisualizationService implements Listener {
 			this.activeConfirmations.put(player.getUniqueId(),
 				new ConfirmedClaim(claim, System.currentTimeMillis() + config.gameplay.wandConfirmDisplayMillis())));
 
-		int selectionRange = config.gameplay.wandSelectionRangeBlocks;
+		int selectionRange = config.gameplay.effectiveWandSelectionRange();
 		int outlineStep = config.gameplay.wandOutlineStep;
 		ClaimCoordinates lookTarget = resolvePreviewTarget(player, selectionRange);
 

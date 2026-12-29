@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.7.0 (unreleased)
+
+Minecraft 26.4 support on Fabric and Paper, and a fix for config edits being lost on restart.
+
+### What's new
+
+- **Minecraft 26.4 and 26.4.1 support** on Fabric and Paper — pick the `+26.4.1` jar for either version, e.g. `SafeZone-Paper-1.7.0+26.4.1.jar` for a Paper server on 26.4.1
+- **Config edits survive a restart**: changes made to `config.json` while the server was running were overwritten with the old settings when it stopped. This is fixed on every supported Minecraft version. Use `/sz reload` to apply edits without restarting — Minecraft's own `/reload` does not reload Safe Zone.
+- **Maximum wand range works**: `wandSelectionRangeBlocks: 0` now gives the maximum range of 512 blocks instead of being reset to `64`. It costs more server time for each player holding the wand, so on busy servers raise the range only as far as you need. The default is still `64`, and values above `512` now count as `512`.
+- **Less lag from the claim wand on Fabric**: aiming the wand into the distance no longer makes the server load or generate chunks
+
+### Compatibility notes
+
+- Jars ship for Minecraft `1.21.11`, `26.1.x`, `26.2`, `26.3`, and `26.4.x`, for both Fabric and Paper
+- The `1.21.11` jars run on Java 21+; all `26.x` jars require Java 25
+- Fabric servers on 26.4.x need Fabric API `0.169.4` or newer
+- FastAsyncWorldEdit does not support Minecraft 26.4 yet, and FAWE 2.16.1 stops a 26.4.1 server from starting — leave it out until a compatible FAWE release is available. The Axiom integration works on 26.4.1.
+- Existing configs, claims, and data work unchanged
+
 ## 1.6.0 — 2026-10-29
 
 Minecraft 26.3 support on Fabric and Paper.

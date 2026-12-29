@@ -2,7 +2,7 @@ import xyz.jpenilla.runpaper.task.RunServer
 
 plugins {
     id("java")
-    id("xyz.jpenilla.run-paper") version "3.0.2"
+    id("xyz.jpenilla.run-paper") version "3.2.0"
 }
 
 // Per-version properties (versions/<mc>/gradle.properties) live on the root node.
@@ -95,7 +95,10 @@ tasks.named<RunServer>("runServer") {
         modrinth("axiom-paper-plugin", rootNode.property("axiom.version_id").toString())
         // FastAsyncWorldEdit 2.16.1 (one jar covers 1.21.x through 26.3). Claim restrictions also
         // need region-restrictions: true in plugins/FastAsyncWorldEdit/config.yml.
-        modrinth("fastasyncworldedit", "A1gBu4MM")
+        // FAWE has no 26.4 support yet and crashes the server on startup there.
+        if (stonecutter.current.parsed < "26.4") {
+            modrinth("fastasyncworldedit", "A1gBu4MM")
+        }
         // LuckPerms — for testing per-player permission scenarios (e.g. safezone.axiom without safezone.command.admin).
         modrinth("luckperms", "OrIs0S6b")
     }
