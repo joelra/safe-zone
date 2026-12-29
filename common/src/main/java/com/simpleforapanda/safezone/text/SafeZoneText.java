@@ -19,10 +19,9 @@ public final class SafeZoneText {
 	public static final String NO_CLAIM_HERE = "Stand inside a safe zone and try again.";
 	public static final String OWN_CLAIMS_ONLY = "You can only manage your own safe zones.";
 	public static final String NO_CLAIM_ACCESS = "You do not have access to that safe zone.";
-	public static final String TRUST_OWNER_ONLY = "Only the owner can change who can build here.";
+	public static final String TRUST_OWNER_ONLY = "Only the owner or an admin can change who can build here.";
 	public static final String TRUST_MENU_INFO_TITLE = "Build Access";
 	public static final String TRUST_MENU_INFO_HINT = "Click a head to allow or remove building.";
-	public static final String TRUST_MENU_EMPTY = "No players to show right now.";
 	public static final String NO_SAFE_ZONE_HERE = "There is no safe zone at your current position.";
 	public static final String NO_SAFE_ZONE_AT_SPOT = "No safe zone at this spot.";
 	public static final String BLOCKED_BUILD_HINT = "You cannot build here yet. Ask the owner to trust you first.";
@@ -45,6 +44,14 @@ public final class SafeZoneText {
 	public static final String CLICK_ACTIONS_HINT = "Click an action or use the page controls below.";
 	public static final String TRUSTED_NONE = "none";
 	public static final String ACTIONS_LABEL = "Actions";
+	public static final String PLAYER_STATUS_TITLE = "Safe Zone Status";
+	public static final String ADMIN_STATUS_TITLE = "Safe Zone Server Status";
+	public static final String ALL_CLAIMS_TITLE = "All Claims";
+	public static final String OWNED_CLAIMS_EMPTY = "You do not own any safe zones yet.";
+	public static final String TRUSTED_CLAIMS_EMPTY = "No safe zones trust you right now.";
+	public static final String TRUST_NO_CLAIM_HERE = "Stand inside your safe zone, or add its claim ID.";
+	public static final String RENAME_NO_CLAIM_HERE = "Stand in a claim you own, or use /claim setname <claimId> <name>.";
+	public static final String CLAIM_OUTLINES_LABEL = "Claim outlines: ";
 
 	private SafeZoneText() {
 	}
@@ -53,68 +60,8 @@ public final class SafeZoneText {
 		return "Unknown subcommand. Use /" + label + " help.";
 	}
 
-	public static String playerStatusTitle() {
-		return "Safe Zone Status";
-	}
-
-	public static String playerOwnedSummary(int ownedClaims, int maxClaims, int trustedClaims) {
-		return "You own " + ownedClaims + "/" + maxClaims + " claims and are trusted on " + trustedClaims + " more.";
-	}
-
-	public static String starterKitStateLine(String starterKitState) {
-		return "Starter kit: " + starterKitState;
-	}
-
-	public static String currentLocationLine(String locationSummary) {
-		return "Current location: " + locationSummary;
-	}
-
 	public static String claimTitle(String claimId) {
 		return "Claim " + claimId;
-	}
-
-	public static String claimOwnerLine(String ownerName) {
-		return "Owner: " + ownerName;
-	}
-
-	public static String claimOwnerWithUuidLine(String ownerName, String ownerUuid) {
-		return "Owner: " + ownerName + " (" + ownerUuid + ")";
-	}
-
-	public static String yourAccessLine(String access) {
-		return "Your access: " + access;
-	}
-
-	public static String accessHereLine(String access) {
-		return "Access here: " + access;
-	}
-
-	public static String claimSizeLine(int width, int depth) {
-		return "Size: " + width + "x" + depth;
-	}
-
-	public static String claimBoundsLine(String bounds) {
-		return "Bounds: " + bounds;
-	}
-
-	public static String claimCenterLine(String center) {
-		return "Center: " + center;
-	}
-
-	public static String claimTrustedPlayersLine(String trustedSummary) {
-		return "Trusted players: " + trustedSummary;
-	}
-
-	public static String claimCreatedLine(String timestamp) {
-		return "Created: " + timestamp;
-	}
-
-	public static String claimLastActiveLine(String timestamp) {
-		return "Last active: " + timestamp;
-	}
-
-	public static String noClaimsFound() {
-		return "No claims found.";
 	}
 
 	public static String positiveWholeNumber(String label) {
@@ -125,16 +72,20 @@ public final class SafeZoneText {
 		return "This subcommand can only be used in game.";
 	}
 
-	public static String claimAlreadyRemoved() {
-		return "That claim was already removed.";
-	}
-
-	public static String claimTitleLine(String claimId) {
-		return "Claim " + claimId;
-	}
-
 	public static String playerRemoveConfirm(String claimId, int seconds) {
 		return "Run /claim remove " + claimId + " again within " + seconds + " seconds to remove this safe zone.";
+	}
+
+	public static String claimRenamed(String claimId, String name) {
+		return "Safe zone " + claimId + " is now called " + name + ".";
+	}
+
+	public static String claimNameCleared(String claimId) {
+		return "Safe zone " + claimId + " no longer has a name.";
+	}
+
+	public static String claimNameInvalid(int maxLength) {
+		return "Choose a name of 1 to " + maxLength + " characters.";
 	}
 
 	public static String playerRemovedClaim(String claimId) {
@@ -145,8 +96,8 @@ public final class SafeZoneText {
 		return "Removed " + claimId + " owned by " + ownerName + ".";
 	}
 
-	public static String adminRemoveAllConfirm(String playerName, int claimCount, int seconds) {
-		return "Run /sz removeall " + playerName + " again within " + seconds + " seconds to remove " + claimCount + " safe zones.";
+	public static String adminRemoveAllConfirm(String playerName, int claimCount) {
+		return "Run /sz removeall " + playerName + " confirm to remove " + claimCount + " safe zones.";
 	}
 
 	public static String adminRemovedAll(String playerName, int claimCount) {
@@ -225,16 +176,60 @@ public final class SafeZoneText {
 		return "Claim: " + claimId;
 	}
 
-	public static String trustMenuPageLine(int currentPage, int totalPages) {
-		return "Page " + currentPage + " / " + totalPages;
+	public static String usage(String command) {
+		return "Usage: /" + command;
 	}
 
-	public static String trustMenuPlayerCountLine(int totalEntries) {
-		return totalEntries == 0 ? TRUST_MENU_EMPTY : totalEntries + " players shown";
+	public static String unknownPlayer(String input) {
+		return "Unknown player: " + input + ". Use the name of someone who has joined before, or a UUID.";
 	}
 
-	public static String trustMenuTrustedSummary(long trustedCount, long offlineTrustedCount) {
-		return trustedCount + " trusted, " + offlineTrustedCount + " offline";
+	public static String playerNotOnline(String input) {
+		return input + " is not online.";
+	}
+
+	public static String adminGiftClaimWandNotice() {
+		return "An admin gave you a claim wand.";
+	}
+
+	public static String adminAlreadyOwns(String playerName, String claimId) {
+		return playerName + " already owns " + claimId + ".";
+	}
+
+	public static String adminTrustUnchanged(boolean trusted, String playerName, String claimId) {
+		return playerName + (trusted ? " already can build in " : " already cannot build in ") + claimId + ".";
+	}
+
+	public static String transferredAwayNotice(String claimId, String newOwnerName) {
+		return "An admin moved your safe zone " + claimId + " to " + newOwnerName + ".";
+	}
+
+	public static String transferredToYouNotice(String claimId) {
+		return "An admin gave you safe zone " + claimId + ".";
+	}
+
+	public static String limitsTitle(String playerName) {
+		return "Claim limit for " + playerName;
+	}
+
+	public static String adminLimitCleared(String playerName, int defaultLimit) {
+		return playerName + " is back to the default limit of " + defaultLimit + ".";
+	}
+
+	public static String trustMenuCounts(int trustedCount, int otherCount) {
+		return trustedCount + " trusted, " + otherCount + " other players";
+	}
+
+	public static String trustMenuPage(int page, int pageCount) {
+		return "Other players: page " + page + " / " + pageCount;
+	}
+
+	public static String trustMenuTrustedHeader(int hiddenCount) {
+		return hiddenCount > 0 ? "Trusted Players (+" + hiddenCount + " more)" : "Trusted Players";
+	}
+
+	public static String trustMenuOthersHeader(int count) {
+		return count == 0 ? "Other Players" : "Other Players (" + count + ")";
 	}
 
 	public static String trustMenuPlayerStatus(boolean trusted) {

@@ -45,7 +45,7 @@ Safe Zone is a **server-side land claim mod/plugin** for **Minecraft 26.4, 26.3,
 
 ## Install
 
-Choose the build that matches your server software **and** your Minecraft version — each release ships one jar per supported version, marked by the `+<version>` suffix (e.g. `SafeZone-Paper-1.7.1+26.4.1.jar` for a Paper server on Minecraft 26.4.1; the `+26.4.1` jars cover all of 26.4.x and the `+26.1.2` jars all of 26.1.x).
+Choose the build that matches your server software **and** your Minecraft version — each release ships one jar per supported version, marked by the `+<version>` suffix (e.g. `SafeZone-Paper-1.7.2+26.4.1.jar` for a Paper server on Minecraft 26.4.1; the `+26.4.1` jars cover all of 26.4.x and the `+26.1.2` jars all of 26.1.x).
 
 ### Fabric
 
@@ -164,7 +164,9 @@ If `region-restrictions` is left as `false` (the FAWE default), FAWE skips all m
 | `/claim trusted [page]` | List claims where you are trusted |
 | `/claim here` | Show the claim at your position |
 | `/claim info [claimId]` | Show details for an accessible claim |
-| `/claim trust [claimId]` | Open the trust menu for one of your claims |
+| `/claim trust [claimId]` | Open the trust menu for one of your claims, or the one you are standing in |
+| `/claim rename <name>` | Name your claim that you are standing in (up to 32 characters); use `clear` to remove the name |
+| `/claim setname <claimId> <name>` | Name any of your claims by its ID; use `clear` to remove the name |
 | `/claim remove <claimId>` | Remove one of your claims after confirmation |
 | `/claim show` | Toggle always-on display of your claim boundaries |
 
@@ -185,18 +187,19 @@ If `region-restrictions` is left as `false` (the FAWE default), FAWE skips all m
 | `/sz list owner <player> [page]` | List claims owned by one player |
 | `/sz list trusted <player> [page]` | List claims that trust one player |
 | `/sz info [claimId]` | Show claim details |
-| `/sz here` | Show the claim at your position (**Paper only**; on Fabric use `/sz info`) |
+| `/sz here` | Show the claim at your position |
 | `/sz remove <claimId>` | Remove one claim |
-| `/sz removeall <player> confirm` | Remove every claim owned by a player |
+| `/sz removeall <player> confirm` | Remove every claim owned by a player; without `confirm` it only shows how many |
 | `/sz transfer <claimId> <player>` | Transfer ownership |
 | `/sz trust <claimId> <player>` | Grant build access |
 | `/sz untrust <claimId> <player>` | Remove build access |
+| `/sz setname <claimId> <name>` | Change or `clear` any claim's name |
 | `/sz tp <claimId>` | Teleport to a claim |
 | `/sz notifications [purge [confirm]]` | Review or purge queued offline admin notices |
 | `/sz inspect [claimId]` | Inspect claims in-world or by ID |
 | `/sz reload` | Reload config and data |
 | `/sz givewand [player]` | Give a claim wand |
-| `/sz limits <player> [maxClaims\|clear]` | Manage claim limit overrides |
+| `/sz limits <player> [maxClaims\|clear]` | Show, set, or clear a player's claim limit |
 
 ## Configuration and data
 
@@ -247,7 +250,7 @@ Edit `config.json` at any time, then run `/sz reload` or restart the server to a
 
 **Wand range and performance:** while a player holds the claim wand, the server traces their line of sight about 2.5 times per second. The cost is small: under 0.03 ms per trace at the maximum range in our Fabric tests, and nothing for players who aren't holding the wand. It grows with `wandSelectionRangeBlocks` and the number of players holding a wand, so lower the range if you need to save server time. Only loaded chunks can be targeted, so the server's view distance also limits the range.
 
-**Outlines and network traffic:** outline markers are sent to each viewer when they change, and again within about 2 seconds in case the client lost them. If players show many large claims at once with `/claim show`, a higher `wandOutlineStep` reduces the traffic.
+**Outlines and network traffic:** outline markers are sent to each viewer when they change, and again within about 2 seconds in case the client lost them. While a player is choosing a corner or resizing, their outline updates about 10 times a second so it follows their aim. If players show many large claims at once with `/claim show`, a higher `wandOutlineStep` reduces the traffic.
 
 ### Ops settings
 
@@ -276,14 +279,15 @@ Safe Zone currently protects:
 
 - Block breaking
 - Block placement attempts
-- Bucket placement and use targets
+- Filling and emptying buckets
 - Fluid spread into protected claims from outside or a different claim
-- General block use inside claims
-- Minecart interaction in claims
-- Fire spread into claims
+- General block use inside claims, such as chests and levers
+- Riding or opening minecarts, boats, and mounts in claims
+- Fire spreading in claims, including fires started by lava
 - Explosion block damage in claims
 - Explosion-created fire in claims
 - Paintings, item frames, minecarts, boats, and armor stands from explosion damage or movement
+- Mobs, including animals, from explosion damage in claims
 - Trusted, owner, and admin-bypass players from explosion damage and knockback inside claims
 - Claim-wand interactions without hoe tilling or durability use
 - **Paper only:** Axiom editing inside owned/trusted claims when AxiomPaperPlugin is installed and the player has `safezone.axiom`
@@ -297,6 +301,8 @@ Not implemented yet:
 
 ## Known limitations
 
+- **Building against someone else's chest (Paper):** to place a block against a chest or another usable block on the edge of a claim you have no access to, hold Shift.
+- **Double chests across a claim's edge:** players without access cannot open or create one, but if you extend your own chest over the edge, a hopper under the outside half can still take items from it. Keep both halves inside the claim.
 - **Paper corner preview:** after the second click for claim creation or resize, the gold corner block may not appear immediately until you move, re-enter the claim, or switch off and back onto the wand.
 - **FAWE "Operation completed" outside claims:** when a player's WorldEdit selection is entirely outside their claim areas, FAWE's region mask silently filters all block changes to zero — no blocks are modified — but FAWE still reports "Operation completed (N)". This is a limitation of FAWE's batch-level mask system, which cannot signal an early cancellation when a selection falls wholly outside allowed regions.
 
@@ -350,7 +356,15 @@ Automated in-game tests (vanilla GameTest framework) validate claim protection e
 
 Swap `26.4.1` for `26.3`, `26.2`, `26.1.2`, or `1.21.11` to test another version.
 
-To watch tests execute in a live world: Safe Zone is a **server-side** mod (`environment: server`), so the tests only exist on a dedicated server — singleplayer will not see them. Start the interactive test server (`.\gradlew.bat ":fabric:26.4.1:runTestServer"`), connect a client (the dev client via `runActiveFabricClient`, or any client) to `localhost`, `op` yourself in the server console, and use the vanilla `/test` commands. The test mod adds two conveniences:
+Paper has its own on-demand suite, which boots a real server with a simulated player and checks the same protections:
+
+```powershell
+.\gradlew.bat ":paper:26.4.1:runProtectionTest"
+```
+
+Its sources live in `paper\src\gametest\`.
+
+To watch the Fabric tests execute in a live world: Safe Zone is a **server-side** mod (`environment: server`), so the tests only exist on a dedicated server — singleplayer will not see them. Start the interactive test server (`.\gradlew.bat ":fabric:26.4.1:runTestServer"`), connect a client (the dev client via `runActiveFabricClient`, or any client) to `localhost`, `op` yourself in the server console, and use the vanilla `/test` commands. The test mod adds two conveniences:
 
 - `/test runall` — run the whole Safe Zone suite (shorthand for `/test run safe-zone-test:*`)
 - `/test clearmockplayers` — remove leftover `test-mock-player` entities (vanilla's `/test clearall` skips player entities; passing tests clean up their own mock players, failed ones leave them for debugging)

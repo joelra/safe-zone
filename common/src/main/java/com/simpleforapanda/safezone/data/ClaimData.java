@@ -12,6 +12,8 @@ import java.util.UUID;
 
 public class ClaimData {
 public String claimId;
+/** What the owner calls it, or {@code null}. Commands always use the ID. */
+public String name;
 public String ownerUuid;
 public String ownerName;
 public int x1;
@@ -41,6 +43,16 @@ this.trustedNames = new LinkedHashMap<>();
 this.createdAt = createdAt;
 this.lastActiveAt = createdAt;
 }
+
+	/** The name if it has one, otherwise the ID. */
+	public String displayName() {
+		return this.name == null || this.name.isBlank() ? this.claimId : this.name;
+	}
+
+	/** The name with the ID that commands need, or just the ID. */
+	public String label() {
+		return this.name == null || this.name.isBlank() ? this.claimId : this.name + " (" + this.claimId + ")";
+	}
 
 	public void ensureDefaults() {
 		this.ownerUuid = normalizePlayerId(this.ownerUuid);

@@ -38,6 +38,7 @@ public final class PaperRuntime {
 			new PaperAuditLogger(context.logger(), context.paths(), configService::current),
 			adminInspectService,
 			new PaperTrustMenuService(claimStore),
+			claimWandState,
 			new PaperRideableEntityClassifier());
 		this.commandRegistrar = new PaperCommandRegistrar(context.plugin());
 		this.claimVisualizationService = new PaperClaimVisualizationService(context.plugin(), this, claimWandState);
@@ -60,7 +61,7 @@ public final class PaperRuntime {
 		this.services.claimStore().load(config);
 		this.services.notificationStore().load(config);
 		this.services.adminInspectService().clear();
-		this.commandRegistrar.register(this);
+		this.commandRegistrar.register(this, new PaperCommandRuntime(this, this.context));
 		this.context.plugin().getServer().getPluginManager().registerEvents(new PaperStarterKitListener(this), this.context.plugin());
 		this.context.plugin().getServer().getPluginManager().registerEvents(this.services.adminInspectService(), this.context.plugin());
 		this.context.plugin().getServer().getPluginManager().registerEvents(this.claimWandListener, this.context.plugin());
@@ -115,24 +116,5 @@ public final class PaperRuntime {
 
 	public PaperServices services() {
 		return this.services;
-	}
-
-	public PaperRuntimeStatus status() {
-		SafeZoneConfig config = this.services.configService().current();
-		return new PaperRuntimeStatus(
-			this.context.paths().pluginDirectory(),
-			this.context.paths().configFile(),
-			this.context.paths().dataDirectory(),
-			this.context.paths().claimsFile(),
-			this.context.paths().playerLimitsFile(),
-			this.context.paths().starterKitRecipientsFile(),
-			this.context.paths().notificationsFile(),
-			this.context.paths().auditLogFile(),
-			config,
-			this.services.claimStore().countClaims(),
-			this.services.claimStore().countOwners(),
-			this.services.claimStore().countPlayerLimitOverrides(),
-			this.services.claimStore().countStarterKitRecipients(),
-			this.services.notificationStore().count());
 	}
 }

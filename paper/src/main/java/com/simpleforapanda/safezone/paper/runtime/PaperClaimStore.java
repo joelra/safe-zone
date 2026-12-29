@@ -4,14 +4,16 @@ import com.simpleforapanda.safezone.data.ClaimCoordinates;
 import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.data.PermissionResult;
 import com.simpleforapanda.safezone.data.SafeZoneConfig;
-import com.simpleforapanda.safezone.manager.ClaimExpiryRefreshResult;
 import com.simpleforapanda.safezone.manager.ClaimCreationResult;
+import com.simpleforapanda.safezone.manager.ClaimExpiryRefreshResult;
 import com.simpleforapanda.safezone.manager.ClaimValidationResult;
 import com.simpleforapanda.safezone.manager.CommonClaimService;
 import com.simpleforapanda.safezone.manager.PersistentStateHelper;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.permissions.Permissible;
 
 import java.util.List;
 import java.util.Objects;
@@ -20,6 +22,8 @@ import java.util.UUID;
 import java.util.logging.Logger;
 
 public final class PaperClaimStore {
+	private static final String ADMIN_PERMISSION = "safezone.command.admin";
+
 	private final CommonClaimService service;
 
 	PaperClaimStore(Logger logger, PaperPathLayout paths) {
@@ -29,6 +33,25 @@ public final class PaperClaimStore {
 			PersistentStateHelper.JsonOutput.PRETTY,
 			logger::info,
 			"Safe Zone Paper");
+	}
+
+	public CommonClaimService service() {
+		return this.service;
+	}
+
+	public static boolean isAdmin(Permissible permissible) {
+		return permissible.hasPermission(ADMIN_PERMISSION);
+	}
+
+	public static ClaimCoordinates coordinates(Location location) {
+		return new ClaimCoordinates(location.getBlockX(), location.getBlockY(), location.getBlockZ());
+	}
+
+	/** What the player may do there. Unclaimed land is open to everyone. */
+	public PermissionResult getPermission(Player player, Location location) {
+		return getClaimAt(location)
+			.map(claim -> getPermission(claim, player.getUniqueId(), isAdmin(player)))
+			.orElse(PermissionResult.OWNER);
 	}
 
 	public synchronized void load(SafeZoneConfig config) {
@@ -73,7 +96,7 @@ public final class PaperClaimStore {
 		if (location.getWorld() == null || !isClaimWorld(location.getWorld())) {
 			return Optional.empty();
 		}
-		return this.service.getClaimAt(new ClaimCoordinates(location.getBlockX(), location.getBlockY(), location.getBlockZ()));
+		return this.service.getClaimAt(coordinates(location));
 	}
 
 	public synchronized List<ClaimData> getClaimsForOwner(UUID ownerId) {

@@ -22,20 +22,16 @@ public final class PaperAuditLogger {
 			logger::severe);
 	}
 
+	public CommonAuditService service() {
+		return this.service;
+	}
+
 	public synchronized void load() {
 		this.service.load();
 	}
 
 	public synchronized void unload() {
 		this.service.unload();
-	}
-
-	public synchronized void logAdminAction(String adminName, String action, String claimId, String details) {
-		this.service.logAdminAction(adminName, action, claimId, details);
-	}
-
-	public synchronized void logPlayerAction(String playerName, String action, String claimId, String details) {
-		this.service.logPlayerAction(playerName, action, claimId, details);
 	}
 
 	private static OpsSettings resolvedOpsSettings(Supplier<SafeZoneConfig> configSupplier) {

@@ -3,13 +3,11 @@ package com.simpleforapanda.safezone.manager;
 import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.data.PermissionResult;
 import com.simpleforapanda.safezone.item.ClaimWandHandler;
-import com.simpleforapanda.safezone.text.SafeZoneText;
-import net.minecraft.ChatFormatting;
+import com.simpleforapanda.safezone.text.FabricChat;
+import com.simpleforapanda.safezone.text.PlayerMessages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -25,7 +23,6 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class ClaimVisualizationManager {
-	private static final int VISUAL_TICK_INTERVAL = 8;
 	private static final int LOCAL_VERTICAL_SEARCH = 6;
 
 	private static final BlockState PREVIEW_CORNER = Blocks.GOLD_BLOCK.defaultBlockState();
@@ -49,6 +46,7 @@ public final class ClaimVisualizationManager {
 	private final Map<UUID, Map<BlockPos, BlockState>> activePreviews = new HashMap<>();
 	private final Map<UUID, ConfirmedClaim> activeConfirmations = new HashMap<>();
 	private final Set<UUID> redrawRequests = new HashSet<>();
+	private final Set<UUID> choosingCorner = new HashSet<>();
 	private long pass;
 
 	public ClaimVisualizationManager(ClaimManager claimManager, ClaimWandHandler claimWandHandler) {
@@ -57,19 +55,34 @@ public final class ClaimVisualizationManager {
 	}
 
 	public void tick(MinecraftServer server) {
-		if (server.getTickCount() % VISUAL_TICK_INTERVAL != 0) {
-			return;
+		if (server.getTickCount() % ClaimOutline.REFRESH_TICKS == 0) {
+			this.pass++;
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				refreshPlayer(player, this.pass);
+			}
+		} else if (server.getTickCount() % ClaimOutline.SELECTION_REFRESH_TICKS == 0) {
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				refreshSelection(player);
+			}
 		}
+	}
 
-		this.pass++;
-		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			refreshPlayer(player);
+	/** Keeps the outline close to the player's aim between passes, while they choose a corner. */
+	private void refreshSelection(ServerPlayer player) {
+		boolean choosing = this.claimWandHandler.isChoosingCorner(player.getUUID());
+		boolean wasChoosing = choosing
+			? !this.choosingCorner.add(player.getUUID())
+			: this.choosingCorner.remove(player.getUUID());
+		// One more refresh after they finish or cancel, so the preview does not linger.
+		if (choosing || wasChoosing) {
+			refreshPlayer(player, ClaimOutline.CHANGES_ONLY);
 		}
 	}
 
 	public void clearPlayer(ServerPlayer player) {
 		this.activeConfirmations.remove(player.getUUID());
-		applyPreview(player, Map.of());
+		this.choosingCorner.remove(player.getUUID());
+		applyPreview(player, Map.of(), ClaimOutline.CHANGES_ONLY);
 	}
 
 	/**
@@ -83,6 +96,10 @@ public final class ClaimVisualizationManager {
 	}
 
 	public void refreshPlayer(ServerPlayer player) {
+		refreshPlayer(player, ClaimOutline.CHANGES_ONLY);
+	}
+
+	private void refreshPlayer(ServerPlayer player, long pass) {
 		Map<BlockPos, BlockState> desiredPreview = new HashMap<>();
 		Component overlayMessage = null;
 		boolean wandInMainHand = this.claimWandHandler.isClaimWand(player.getMainHandItem());
@@ -97,7 +114,7 @@ public final class ClaimVisualizationManager {
 			if (this.claimManager.isClaimShowEnabled(player.getUUID()) && player.level().dimension() == net.minecraft.world.level.Level.OVERWORLD) {
 				addAlwaysShowOutlines(desiredPreview, player, (ServerLevel) player.level());
 			}
-			applyPreview(player, desiredPreview);
+			applyPreview(player, desiredPreview, pass);
 			return;
 		}
 
@@ -153,11 +170,11 @@ public final class ClaimVisualizationManager {
 
 			var claim = confirmation != null
 				? java.util.Optional.of(confirmation.claim())
-				: this.claimManager.getClaimAt(playerPos);
+				: this.claimManager.getClaimAt(level, playerPos);
 
 			// Fall back to the block the player is looking at (covers post-creation and wand-inspection)
 			if (claim.isEmpty()) {
-				claim = this.claimManager.getClaimAt(lookTarget);
+				claim = this.claimManager.getClaimAt(level, lookTarget);
 			}
 
 			if (claim.isPresent()) {
@@ -165,9 +182,7 @@ public final class ClaimVisualizationManager {
 				PreviewContext context = createPreviewContext(player, playerPos);
 				// Check permission directly on the claim rather than via position lookup so the color
 				// is correct even when the player is outside the claim boundary looking at it.
-				boolean adminBypass = player.permissions().hasPermission(
-					new net.minecraft.server.permissions.Permission.HasCommandLevel(
-						net.minecraft.server.permissions.PermissionLevel.GAMEMASTERS));
+				boolean adminBypass = ClaimManager.isAdmin(player);
 				PermissionResult permission = this.claimManager.getPermission(claim.get(), player.getUUID(), adminBypass);
 				if (confirmation != null) {
 					// Player just claimed this — they own it regardless of standing position
@@ -191,7 +206,7 @@ public final class ClaimVisualizationManager {
 			}
 		}
 
-		applyPreview(player, desiredPreview);
+		applyPreview(player, desiredPreview, pass);
 		if (overlayMessage != null) {
 			player.connection.send(new ClientboundSetActionBarTextPacket(overlayMessage));
 		}
@@ -223,14 +238,11 @@ public final class ClaimVisualizationManager {
 		}
 	}
 
+	/** Markers are spaced from {@code firstCorner}, so pass the corner that is not moving first. */
 	private static void addPreview(Map<BlockPos, BlockState> desiredPreview, BlockPos firstCorner, BlockPos secondCorner,
 		BlockState edgeState, BlockState cornerState, ServerLevel level, PreviewContext context, int maxOutlineStep) {
-		int minX = Math.min(firstCorner.getX(), secondCorner.getX());
-		int maxX = Math.max(firstCorner.getX(), secondCorner.getX());
-		int minZ = Math.min(firstCorner.getZ(), secondCorner.getZ());
-		int maxZ = Math.max(firstCorner.getZ(), secondCorner.getZ());
-
-		ClaimOutline.forEachMarker(minX, maxX, minZ, maxZ, maxOutlineStep, context.viewerX(), context.viewerZ(),
+		ClaimOutline.forEachMarker(firstCorner.getX(), secondCorner.getX(), firstCorner.getZ(), secondCorner.getZ(), maxOutlineStep,
+			context.viewerX(), context.viewerZ(),
 			(x, z, corner) -> addMarker(desiredPreview, level, context, x, z, corner ? cornerState : edgeState));
 	}
 
@@ -261,17 +273,20 @@ public final class ClaimVisualizationManager {
 			maxOutlineStep);
 	}
 
-	private void applyPreview(ServerPlayer player, Map<BlockPos, BlockState> desiredPreview) {
+	private void applyPreview(ServerPlayer player, Map<BlockPos, BlockState> desiredPreview, long pass) {
 		Map<BlockPos, BlockState> previousPreview = this.activePreviews.getOrDefault(player.getUUID(), Map.of());
 
-		ClaimOutline.sendUpdates(previousPreview, desiredPreview, this.pass, this.redrawRequests.remove(player.getUUID()),
+		Map<BlockPos, BlockState> changes = new HashMap<>();
+		ClaimOutline.sendUpdates(previousPreview, desiredPreview, pass,
+			pos -> ClaimOutline.resendGroup(pos.getX(), pos.getZ()), this.redrawRequests.remove(player.getUUID()),
 			pos -> {
 				// Clients forget markers in unloaded chunks, so there is nothing to restore there.
 				if (((ServerLevel) player.level()).hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
-					sendBlockUpdate(player, pos, player.level().getBlockState(pos));
+					changes.put(pos, player.level().getBlockState(pos));
 				}
 			},
-			(pos, state) -> sendBlockUpdate(player, pos, state));
+			changes::put);
+		BlockChangePackets.group(changes).forEach(player.connection::send);
 
 		if (desiredPreview.isEmpty()) {
 			this.activePreviews.remove(player.getUUID());
@@ -280,98 +295,21 @@ public final class ClaimVisualizationManager {
 		}
 	}
 
-	private static void sendBlockUpdate(ServerPlayer player, BlockPos pos, BlockState state) {
-		player.connection.send(new ClientboundBlockUpdatePacket(pos, state));
-	}
-
 	private Component buildPreviewMessage(BlockPos firstCorner, BlockPos secondCorner, ClaimValidationResult validation) {
-		int width = Math.abs(secondCorner.getX() - firstCorner.getX()) + 1;
-		int depth = Math.abs(secondCorner.getZ() - firstCorner.getZ()) + 1;
-		MutableComponent message = Component.literal(SafeZoneText.newAreaLabel()).withStyle(ChatFormatting.GOLD)
-			.append(Component.literal(width + "x" + depth).withStyle(ChatFormatting.AQUA))
-			.append(separator());
-		if (validation.isAllowed()) {
-			return message
-				.append(Component.literal(SafeZoneText.finishSelection()).withStyle(ChatFormatting.GREEN))
-				.append(separator())
-				.append(Component.literal(SafeZoneText.cancelSelection()).withStyle(ChatFormatting.GRAY));
-		}
-
-		return message.append(validationStatus(validation));
+		return FabricChat.component(PlayerMessages.newAreaPreview(ClaimManager.coordinates(firstCorner),
+			ClaimManager.coordinates(secondCorner), validation, this.claimManager.getGameplayConfig()));
 	}
 
 	private Component buildResizePreviewMessage(ClaimWandHandler.ResizeState resizeState, BlockPos newCorner,
 		ClaimValidationResult validation) {
-		int width = Math.abs(newCorner.getX() - resizeState.fixedCorner().getX()) + 1;
-		int depth = Math.abs(newCorner.getZ() - resizeState.fixedCorner().getZ()) + 1;
-		MutableComponent message = Component.literal(SafeZoneText.resizeLabel()).withStyle(ChatFormatting.GOLD)
-			.append(Component.literal(resizeState.claimId()).withStyle(ChatFormatting.YELLOW))
-			.append(Component.literal(" ").withStyle(ChatFormatting.DARK_GRAY))
-			.append(Component.literal(width + "x" + depth).withStyle(ChatFormatting.AQUA))
-			.append(separator());
-		if (validation.isAllowed()) {
-			return message
-				.append(Component.literal(SafeZoneText.finishSelection()).withStyle(ChatFormatting.GREEN))
-				.append(separator())
-				.append(Component.literal(SafeZoneText.cancelSelection()).withStyle(ChatFormatting.GRAY));
-		}
-
-		return message.append(validationStatus(validation));
+		return FabricChat.component(PlayerMessages.resizePreview(
+			this.claimManager.getClaim(resizeState.claimId()).map(ClaimData::displayName).orElse(resizeState.claimId()),
+			ClaimManager.coordinates(resizeState.fixedCorner()),
+			ClaimManager.coordinates(newCorner), validation, this.claimManager.getGameplayConfig()));
 	}
 
 	private static Component buildClaimOverlay(ClaimData claim, PermissionResult permission, boolean pendingRemoval) {
-		String claimSummary = claim.claimId + " " + claim.getWidth() + "x" + claim.getDepth();
-		if (pendingRemoval) {
-			return Component.literal(SafeZoneText.removingLabel()).withStyle(ChatFormatting.RED)
-				.append(Component.literal(claimSummary).withStyle(ChatFormatting.YELLOW))
-				.append(separator())
-				.append(Component.literal(SafeZoneText.removeConfirmStep()).withStyle(ChatFormatting.GRAY));
-		}
-
-		return switch (permission) {
-			case OWNER -> Component.literal(SafeZoneText.ownerClaimPrefix()).withStyle(ChatFormatting.GREEN)
-				.append(Component.literal(claimSummary).withStyle(ChatFormatting.YELLOW))
-				.append(separator())
-				.append(Component.literal(SafeZoneText.ownerResizeHint()).withStyle(ChatFormatting.AQUA))
-				.append(separator())
-				.append(Component.literal(SafeZoneText.ownerRemoveHint()).withStyle(ChatFormatting.GRAY));
-			case TRUSTED -> Component.literal(claim.ownerName + " ").withStyle(ChatFormatting.AQUA)
-				.append(Component.literal(claimSummary).withStyle(ChatFormatting.YELLOW))
-				.append(separator())
-				.append(Component.literal(SafeZoneText.trustedCanBuild()).withStyle(ChatFormatting.GREEN));
-			case ADMIN_BYPASS -> Component.literal(SafeZoneText.adminViewPrefix()).withStyle(ChatFormatting.GOLD)
-				.append(Component.literal(SafeZoneText.adminViewLabel()).withStyle(ChatFormatting.YELLOW))
-				.append(separator())
-				.append(Component.literal(claim.ownerName + " ").withStyle(ChatFormatting.AQUA))
-				.append(Component.literal(claimSummary).withStyle(ChatFormatting.YELLOW));
-			case DENIED -> Component.literal(claim.ownerName + " ").withStyle(ChatFormatting.RED)
-				.append(Component.literal(claimSummary).withStyle(ChatFormatting.YELLOW))
-				.append(separator())
-				.append(Component.literal(SafeZoneText.deniedBuildHint()).withStyle(ChatFormatting.GRAY));
-		};
-	}
-
-	private MutableComponent validationStatus(ClaimValidationResult validation) {
-		var gameplayConfig = this.claimManager.getGameplayConfig();
-		return switch (validation.failure()) {
-			case DIMENSION_NOT_ALLOWED -> Component.literal(SafeZoneText.validationOverworldOnly()).withStyle(ChatFormatting.RED);
-			case CLAIM_LIMIT_REACHED -> Component.literal(SafeZoneText.validationClaimLimitReached()).withStyle(ChatFormatting.RED);
-			case CLAIM_TOO_LARGE -> Component.literal(SafeZoneText.validationTooBig(gameplayConfig.maxClaimWidth, gameplayConfig.maxClaimDepth))
-				.withStyle(ChatFormatting.RED);
-			case TOO_CLOSE_TO_EXISTING_CLAIM -> Component.literal(SafeZoneText.validationTooCloseTo(conflictingClaimName(validation.conflictingClaim())))
-				.withStyle(ChatFormatting.RED);
-		};
-	}
-
-	private static MutableComponent separator() {
-		return Component.literal(" • ").withStyle(ChatFormatting.DARK_GRAY);
-	}
-
-	private static String conflictingClaimName(ClaimData claim) {
-		if (claim == null) {
-			return SafeZoneText.genericConflictName();
-		}
-		return claim.ownerName + " (" + claim.claimId + ")";
+		return FabricChat.component(PlayerMessages.claimOverlay(claim, permission, pendingRemoval));
 	}
 
 	private static BlockPos resolvePreviewTarget(ServerPlayer player, int rangeBlocks) {

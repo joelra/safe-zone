@@ -1,10 +1,8 @@
 package com.simpleforapanda.safezone.runtime;
 
-import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.manager.ClaimManager;
-import com.simpleforapanda.safezone.manager.PlayerMessageHelper;
-import com.simpleforapanda.safezone.text.SafeZoneText;
-import net.minecraft.ChatFormatting;
+import com.simpleforapanda.safezone.text.FabricChat;
+import com.simpleforapanda.safezone.text.PlayerMessages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -29,27 +27,23 @@ public final class FabricAdminInspectService {
 		return this.inspectingPlayers.contains(playerId);
 	}
 
+	public void clearPlayer(UUID playerId) {
+		this.inspectingPlayers.remove(playerId);
+	}
+
 	public void clear() {
 		this.inspectingPlayers.clear();
 	}
 
 	public boolean tryInspectClaim(ClaimManager claimManager, ServerPlayer player, ItemStack heldItem, BlockPos pos) {
-		if (!isInspecting(player.getUUID())) {
+		if (!isInspecting(player.getUUID()) || !ClaimManager.isAdmin(player)) {
 			return false;
 		}
 		if (!player.isShiftKeyDown() || !heldItem.isEmpty()) {
 			return false;
 		}
 
-		var claim = claimManager.getClaimAt(pos);
-		if (claim.isEmpty()) {
-			PlayerMessageHelper.sendInfo(player, SafeZoneText.NO_SAFE_ZONE_AT_SPOT);
-			return true;
-		}
-
-		ClaimData claimData = claim.get();
-		PlayerMessageHelper.sendStatus(player, "INSPECT", ChatFormatting.AQUA,
-			SafeZoneText.adminInspectSummary(claimData.claimId, claimData.ownerName, claimData.getWidth(), claimData.getDepth(), claimData.trusted.size()));
+		FabricChat.send(player, PlayerMessages.inspect(claimManager.getClaimAt(player.level(), pos).orElse(null)));
 		return true;
 	}
 }

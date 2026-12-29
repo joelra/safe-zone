@@ -2,9 +2,13 @@ package com.simpleforapanda.safezone.paper.listener;
 
 import com.simpleforapanda.safezone.data.GameplayConfig;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Collection;
 import java.util.Locale;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public final class PaperClaimWandSupport {
 	private PaperClaimWandSupport() {
@@ -16,6 +20,13 @@ public final class PaperClaimWandSupport {
 
 	public static ItemStack createClaimWand(GameplayConfig gameplayConfig) {
 		return new ItemStack(resolveClaimWandMaterial(gameplayConfig.claimWandItemId));
+	}
+
+	/** Hands the player a wand and returns whether it fit; otherwise it drops at their feet. */
+	public static boolean giveWand(Player player, GameplayConfig gameplayConfig) {
+		Collection<ItemStack> leftovers = player.getInventory().addItem(createClaimWand(gameplayConfig)).values();
+		leftovers.forEach(item -> player.getWorld().dropItem(player.getLocation(), item));
+		return leftovers.isEmpty();
 	}
 
 	public static String claimWandName(GameplayConfig gameplayConfig) {
@@ -35,6 +46,8 @@ public final class PaperClaimWandSupport {
 	}
 
 	private static String formatMaterialName(Material material) {
-		return material.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+		return Stream.of(material.name().split("_"))
+			.map(word -> word.charAt(0) + word.substring(1).toLowerCase(Locale.ROOT))
+			.collect(Collectors.joining(" "));
 	}
 }

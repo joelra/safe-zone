@@ -3,6 +3,7 @@ package com.simpleforapanda.safezone.gametest;
 import com.simpleforapanda.safezone.data.GameplayConfig;
 import com.simpleforapanda.safezone.item.ClaimWandHandler;
 import com.simpleforapanda.safezone.item.ModItems;
+import com.simpleforapanda.safezone.manager.BlockChangePackets;
 import com.simpleforapanda.safezone.manager.ClaimManager;
 import com.simpleforapanda.safezone.manager.ClaimVisualizationManager;
 import com.simpleforapanda.safezone.manager.WandRaycast;
@@ -12,13 +13,23 @@ import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+
+import java.lang.reflect.Field;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /** Tests the claim wand's long-range selection. */
 public final class WandRangeGameTest {
@@ -41,7 +52,7 @@ public final class WandRangeGameTest {
 			// Control: at the default range the blocks are out of reach.
 			clickAt(player, cornerA);
 			clickAt(player, cornerB);
-			if (manager.getClaimAt(cornerA).isPresent()) {
+			if (manager.getClaimAt(helper.getLevel(), cornerA).isPresent()) {
 				throw new IllegalStateException("Control failed: default range reached " + TARGET_HEIGHT + " blocks");
 			}
 
@@ -50,7 +61,7 @@ public final class WandRangeGameTest {
 			manager.updateGameplayConfig(maximumRange);
 			clickAt(player, cornerA);
 			clickAt(player, cornerB);
-			if (manager.getClaimAt(cornerA).isEmpty()) {
+			if (manager.getClaimAt(helper.getLevel(), cornerA).isEmpty()) {
 				throw new IllegalStateException("wandSelectionRangeBlocks=0 did not select blocks " + TARGET_HEIGHT + " away");
 			}
 		} finally {
@@ -105,6 +116,88 @@ public final class WandRangeGameTest {
 		player.setPos(start);
 		visualization.clearPlayer(player);
 		SafeZoneGameTestSupport.succeed(helper);
+	}
+
+	@GameTest(skyAccess = true)
+	public void outlineFollowsThePlayerWhileChoosingACorner(GameTestHelper helper) {
+		for (int x = 0; x < 8; x++) {
+			for (int z = 0; z < 8; z++) {
+				helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+			}
+		}
+		ServerPlayer player = SafeZoneGameTestSupport.playerAt(helper, new Vec3(3.5, 1, 6.5));
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOLDEN_HOE));
+		lookAt(player, player.getEyePosition().add(0, 1, 0)); // Nothing in range, so the corner is the player's own block.
+		ClaimWandHandler wandHandler = new ClaimWandHandler(ClaimManager.getInstance());
+		ClaimVisualizationManager visualization = new ClaimVisualizationManager(ClaimManager.getInstance(), wandHandler);
+		wandHandler.handleUseOn(player, helper.getLevel(), helper.absolutePos(new BlockPos(1, 0, 1)));
+
+		int[] ticks = {0};
+		int[] changes = {0};
+		Set<?>[] last = {Set.of()};
+		helper.onEachTick(() -> {
+			int tick = ticks[0]++;
+			if (tick < 16) {
+				Vec3 position = helper.absoluteVec(new Vec3(2.5 + tick % 5, 1, 6.5));
+				player.setPos(position.x, position.y, position.z);
+			} else if (tick == 16) {
+				wandHandler.clearPlayer(player.getUUID());
+			}
+			visualization.tick(helper.getLevel().getServer());
+			Set<?> outline = shownMarkers(visualization, player);
+			if (!outline.equals(last[0])) {
+				changes[0]++;
+				last[0] = outline;
+			}
+		});
+		helper.runAfterDelay(20, () -> {
+			// The regular passes alone would change it 2 or 3 times in 16 ticks.
+			if (changes[0] < 7) {
+				throw new IllegalStateException("The outline only changed " + changes[0] + " times in 16 ticks");
+			}
+			if (!last[0].isEmpty()) {
+				throw new IllegalStateException("The preview stayed after the selection was cancelled");
+			}
+			SafeZoneGameTestSupport.succeed(helper);
+		});
+	}
+
+	@GameTest
+	public void groupedBlockChangesKeepEveryPositionAndState(GameTestHelper helper) {
+		Map<BlockPos, BlockState> changes = new HashMap<>();
+		for (int i = 0; i < 40; i++) {
+			changes.put(new BlockPos(-70 + i * 4, -61 + i % 3, 1_000_003), Blocks.GOLD_BLOCK.defaultBlockState());
+			changes.put(new BlockPos(29_000_001, 300, -9 - i * 5), Blocks.STONE.defaultBlockState());
+		}
+		changes.put(new BlockPos(5000, 64, 5000), Blocks.DIRT.defaultBlockState()); // Alone in its section.
+
+		Map<BlockPos, BlockState> received = new HashMap<>();
+		List<Packet<?>> packets = BlockChangePackets.group(changes);
+		for (Packet<?> packet : packets) {
+			if (packet instanceof ClientboundSectionBlocksUpdatePacket section) {
+				section.runUpdates((pos, state) -> received.put(pos.immutable(), state));
+			} else if (packet instanceof ClientboundBlockUpdatePacket single) {
+				received.put(single.getPos(), single.getBlockState());
+			}
+		}
+		if (!received.equals(changes)) {
+			throw new IllegalStateException("Grouped packets changed the blocks: sent " + changes + ", received " + received);
+		}
+		if (packets.size() > changes.size() / 2) {
+			throw new IllegalStateException(changes.size() + " changes still needed " + packets.size() + " packets");
+		}
+		SafeZoneGameTestSupport.succeed(helper);
+	}
+
+	private static Set<?> shownMarkers(ClaimVisualizationManager visualization, ServerPlayer player) {
+		try {
+			Field field = ClaimVisualizationManager.class.getDeclaredField("activePreviews");
+			field.setAccessible(true);
+			Map<?, ?> outline = (Map<?, ?>) ((Map<?, ?>) field.get(visualization)).get(player.getUUID());
+			return outline == null ? Set.of() : Set.copyOf(outline.keySet());
+		} catch (ReflectiveOperationException exception) {
+			throw new IllegalStateException(exception);
+		}
 	}
 
 	@GameTest

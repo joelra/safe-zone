@@ -4,45 +4,49 @@ import com.simpleforapanda.safezone.data.PermissionResult;
 import com.simpleforapanda.safezone.item.ClaimWandHandler;
 import com.simpleforapanda.safezone.manager.ClaimManager;
 import com.simpleforapanda.safezone.manager.ClaimVisualizationManager;
-import com.simpleforapanda.safezone.manager.PlayerMessageHelper;
 import com.simpleforapanda.safezone.manager.WandRaycast;
+import com.simpleforapanda.safezone.protection.ProtectionRules;
 import com.simpleforapanda.safezone.protection.RideableEntityClassifier;
 import com.simpleforapanda.safezone.runtime.FabricAdminInspectService;
 import com.simpleforapanda.safezone.runtime.FabricRuntime;
-import com.simpleforapanda.safezone.text.SafeZoneText;
 import com.simpleforapanda.safezone.screen.TrustMenu;
+import com.simpleforapanda.safezone.text.FabricChat;
+import com.simpleforapanda.safezone.text.PlayerMessages;
+import com.simpleforapanda.safezone.text.RefusalLimiter;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.ItemEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 public final class ProtectionListener {
-	private static final long BLOCKED_MESSAGE_COOLDOWN_MILLIS = 250L;
 	private static ProtectionListener instance;
-	private final Map<UUID, Long> lastBlockedMessageAt = new ConcurrentHashMap<>();
+	private final RefusalLimiter refusals = new RefusalLimiter();
 	private final ClaimManager claimManager;
 	private final ClaimVisualizationManager claimVisualizationManager;
 	private final FabricAdminInspectService adminInspectService;
@@ -65,6 +69,7 @@ public final class ProtectionListener {
 		UseItemCallback.EVENT.register(this::onUseItem);
 		UseEntityCallback.EVENT.register(this::onUseEntity);
 		ItemEvents.USE_ON.register(this::onUseItemOnBlock);
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> this.refusals.forget(handler.player.getUUID()));
 	}
 
 	private InteractionResult onAttackBlock(Player player, Level level, net.minecraft.world.InteractionHand hand, BlockPos pos, Direction direction) {
@@ -73,7 +78,7 @@ public final class ProtectionListener {
 			return InteractionResult.PASS;
 		}
 
-		if (this.claimWandHandler.isClaimWand(player.getItemInHand(hand)) && this.claimWandHandler.hasPendingSelection(player.getUUID())) {
+		if (this.claimWandHandler.isClaimWand(player.getItemInHand(hand)) && this.claimWandHandler.hasPendingState(player.getUUID())) {
 			return InteractionResult.FAIL;
 		}
 
@@ -85,21 +90,11 @@ public final class ProtectionListener {
 			return InteractionResult.SUCCESS;
 		}
 
-		var claim = claimManager.getClaimAt(pos);
+		var claim = claimManager.getClaimAt(level, pos);
 		if (claim.isEmpty()) {
 			return InteractionResult.PASS;
 		}
-		PermissionResult permission = claimManager.canBuild(serverPlayer, pos);
-		if (!claim.get().owns(serverPlayer.getUUID()) && permission != PermissionResult.ADMIN_BYPASS) {
-			PlayerMessageHelper.sendError(serverPlayer, SafeZoneText.TRUST_OWNER_ONLY);
-			return InteractionResult.FAIL;
-		}
-
-		MenuProvider provider = new SimpleMenuProvider(
-			(syncId, inventory, menuPlayer) -> new TrustMenu(syncId, inventory, serverPlayer, claim.get().claimId, this.claimManager),
-			net.minecraft.network.chat.Component.literal(SafeZoneText.TRUST_MENU_TITLE)
-		);
-		serverPlayer.openMenu(provider);
+		TrustMenu.open(serverPlayer, claim.get().claimId, this.claimManager);
 		return InteractionResult.FAIL;
 	}
 
@@ -116,7 +111,7 @@ public final class ProtectionListener {
 			return true;
 		}
 
-		if (this.claimWandHandler.isClaimWand(serverPlayer.getMainHandItem()) && this.claimWandHandler.hasPendingSelection(serverPlayer.getUUID())) {
+		if (this.claimWandHandler.isClaimWand(serverPlayer.getMainHandItem()) && this.claimWandHandler.hasPendingState(serverPlayer.getUUID())) {
 			return false;
 		}
 
@@ -154,17 +149,42 @@ public final class ProtectionListener {
 			return InteractionResult.FAIL;
 		}
 
-		if (isBlockedBlockInteraction(serverPlayer, hand, heldItem, hitResult)) {
+		boolean places = usesPlacementTarget(heldItem);
+		if (places && isBlockedPlacement(serverPlayer, new UseOnContext(serverPlayer, hand, hitResult))) {
 			this.handleDenyItemUse(serverPlayer);
 			return InteractionResult.FAIL;
 		}
 
-		return InteractionResult.PASS;
+		boolean clickedDenied = this.claimManager.canBuild(serverPlayer, pos) == PermissionResult.DENIED
+			|| isOtherChestHalfDenied(serverPlayer, pos, level.getBlockState(pos));
+		return switch (ProtectionRules.click(clickedDenied, places, serverPlayer.isSecondaryUseActive())) {
+			case ALLOW -> InteractionResult.PASS;
+			case ITEM_ONLY -> useHeldItemOnly(serverPlayer, hand, heldItem, hitResult);
+			case DENY -> {
+				this.handleDenyItemUse(serverPlayer);
+				yield InteractionResult.FAIL;
+			}
+		};
+	}
+
+	private static InteractionResult useHeldItemOnly(ServerPlayer player, net.minecraft.world.InteractionHand hand, ItemStack heldItem,
+		BlockHitResult hitResult) {
+		int count = heldItem.getCount();
+		InteractionResult result = heldItem.useOn(new UseOnContext(player, hand, hitResult));
+		if (player.hasInfiniteMaterials()) {
+			heldItem.setCount(count);
+		}
+		// PASS would let vanilla go on to use the clicked block.
+		return result.consumesAction() ? result : InteractionResult.FAIL;
 	}
 
 	private InteractionResult onUseItem(Player player, Level level, net.minecraft.world.InteractionHand hand) {
 		ItemStack heldItem = player.getItemInHand(hand);
 		if (hand != net.minecraft.world.InteractionHand.MAIN_HAND || !this.claimWandHandler.isClaimWand(heldItem)) {
+			if (player instanceof ServerPlayer serverPlayer && isBlockedBucketFill(serverPlayer, heldItem)) {
+				this.handleDenyItemUse(serverPlayer);
+				return InteractionResult.FAIL;
+			}
 			return InteractionResult.PASS;
 		}
 
@@ -233,24 +253,50 @@ public final class ProtectionListener {
 		return null;
 	}
 
-	private boolean isBlockedBlockInteraction(ServerPlayer player, net.minecraft.world.InteractionHand hand, ItemStack heldItem, BlockHitResult hitResult) {
-		BlockPos clickedPos = hitResult.getBlockPos();
-		if (usesPlacementTarget(heldItem)) {
-			BlockPos targetPos = resolveInteractionTarget(new UseOnContext(player, hand, hitResult));
-			return this.claimManager.canBuild(player, targetPos) == PermissionResult.DENIED;
+	/** Finds the fluid or powder snow an empty bucket would pick up, with the same ray vanilla uses. */
+	private boolean isBlockedBucketFill(ServerPlayer player, ItemStack heldItem) {
+		if (!heldItem.is(Items.BUCKET)) {
+			return false;
 		}
 
-		return this.claimManager.canBuild(player, clickedPos) == PermissionResult.DENIED;
+		Vec3 eye = player.getEyePosition();
+		Vec3 end = eye.add(player.getLookAngle().scale(player.blockInteractionRange()));
+		BlockHitResult hit = player.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.SOURCE_ONLY, player));
+		return hit.getType() == HitResult.Type.BLOCK && this.claimManager.canBuild(player, hit.getBlockPos()) == PermissionResult.DENIED;
 	}
 
 	private boolean isBlockedItemUse(ServerPlayer player, UseOnContext context) {
 		BlockPos clickedPos = context.getClickedPos();
 		if (usesPlacementTarget(context.getItemInHand())) {
-			BlockPos targetPos = resolveInteractionTarget(context);
-			return this.claimManager.canBuild(player, targetPos) == PermissionResult.DENIED;
+			return isBlockedPlacement(player, context);
 		}
 
 		return this.claimManager.canBuild(player, clickedPos) == PermissionResult.DENIED;
+	}
+
+	private boolean isBlockedPlacement(ServerPlayer player, UseOnContext context) {
+		BlockPos targetPos = resolveInteractionTarget(context);
+		if (this.claimManager.canBuild(player, targetPos) == PermissionResult.DENIED) {
+			return true;
+		}
+
+		// A bed also fills the block next to the one it is placed on.
+		if (context.getItemInHand().getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof BedBlock) {
+			BlockPos headPos = targetPos.relative(context.getHorizontalDirection());
+			return this.claimManager.canBuild(player, headPos) == PermissionResult.DENIED;
+		}
+		if (context.getItemInHand().getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof ChestBlock chest) {
+			return isOtherChestHalfDenied(player, targetPos, chest.getStateForPlacement(new BlockPlaceContext(context)));
+		}
+		return false;
+	}
+
+	/** Either half of a double chest gives access to all of it, so both must be allowed. */
+	private boolean isOtherChestHalfDenied(ServerPlayer player, BlockPos pos, BlockState state) {
+		return state != null
+			&& state.getBlock() instanceof ChestBlock
+			&& state.getValue(ChestBlock.TYPE) != ChestType.SINGLE
+			&& this.claimManager.canBuild(player, ChestBlock.getConnectedBlockPos(pos, state)) == PermissionResult.DENIED;
 	}
 
 	private static BlockPos resolveInteractionTarget(UseOnContext context) {
@@ -270,14 +316,9 @@ public final class ProtectionListener {
 	}
 
 	private void sendBlockedMessage(ServerPlayer player) {
-		long now = System.currentTimeMillis();
-		Long lastSentAt = this.lastBlockedMessageAt.get(player.getUUID());
-		if (lastSentAt != null && now - lastSentAt < BLOCKED_MESSAGE_COOLDOWN_MILLIS) {
-			return;
+		if (this.refusals.shouldSend(player.getUUID(), PlayerMessages.blocked())) {
+			FabricChat.send(player, PlayerMessages.blocked());
 		}
-
-		this.lastBlockedMessageAt.put(player.getUUID(), now);
-		PlayerMessageHelper.sendWarning(player, SafeZoneText.BLOCKED_BUILD_HINT);
 	}
 
 	public static void denyItemUse(ServerPlayer player) {

@@ -4,10 +4,17 @@ import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.data.PermissionResult;
 import com.simpleforapanda.safezone.paper.runtime.PaperClaimStore;
 import com.simpleforapanda.safezone.paper.runtime.PaperRuntime;
+import com.simpleforapanda.safezone.paper.text.PaperChat;
+import com.simpleforapanda.safezone.protection.ProtectionRules;
+import com.simpleforapanda.safezone.text.PlayerMessages;
+import com.simpleforapanda.safezone.text.RefusalLimiter;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.data.type.Chest;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
@@ -26,20 +33,14 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 
-import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
-import static net.kyori.adventure.text.Component.text;
-import static net.kyori.adventure.text.format.NamedTextColor.YELLOW;
 
 public final class PaperProtectionListener implements Listener {
-	private static final String ADMIN_PERMISSION = "safezone.command.admin";
-	private static final long BLOCKED_MESSAGE_COOLDOWN_MILLIS = 250L;
-	private static final Map<UUID, Long> LAST_BLOCKED_MESSAGE_AT = new ConcurrentHashMap<>();
+	private static final RefusalLimiter REFUSALS = new RefusalLimiter();
 
 	private final PaperRuntime runtime;
 
@@ -67,7 +68,7 @@ public final class PaperProtectionListener implements Listener {
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	public void onPlayerInteract(PlayerInteractEvent event) {
-		if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) {
+		if (event.getAction() != Action.RIGHT_CLICK_BLOCK) {
 			return;
 		}
 
@@ -76,15 +77,20 @@ public final class PaperProtectionListener implements Listener {
 			return;
 		}
 
-		if (PaperClaimWandSupport.isClaimWand(event.getItem(), this.runtime.services().configService().current().gameplay)) {
+		if (event.getHand() == EquipmentSlot.HAND
+			&& PaperClaimWandSupport.isClaimWand(event.getItem(), this.runtime.services().configService().current().gameplay)) {
 			return;
 		}
 
-		if (usesPlacementTarget(event.getMaterial())) {
-			return;
-		}
-
-		if (!isDenied(event.getPlayer(), clickedBlock.getLocation())) {
+		// Where a block or fluid ends up is checked by the place and bucket events.
+		boolean allowed = switch (ProtectionRules.click(isDenied(event.getPlayer(), clickedBlock.getLocation()) || isOtherChestHalfDenied(event.getPlayer(), clickedBlock),
+			event.getItem() != null && usesPlacementTarget(event.getMaterial()), event.getPlayer().isSneaking())) {
+			case ALLOW -> true;
+			// Bukkit cannot use the held item alone, so this only works on blocks that ignore clicks.
+			case ITEM_ONLY -> !reactsToClick(clickedBlock.getType());
+			case DENY -> false;
+		};
+		if (allowed) {
 			return;
 		}
 
@@ -118,17 +124,9 @@ public final class PaperProtectionListener implements Listener {
 			return;
 		}
 
-		Optional<ClaimData> targetClaim = claimStore().getClaimAt(event.getToBlock().getLocation());
-		if (targetClaim.isEmpty()) {
-			return;
+		if (ProtectionRules.stopsFluid(claimAt(event.getBlock()), claimAt(event.getToBlock()))) {
+			event.setCancelled(true);
 		}
-
-		Optional<ClaimData> sourceClaim = claimStore().getClaimAt(event.getBlock().getLocation());
-		if (sourceClaim.isPresent() && sourceClaim.get().claimId.equals(targetClaim.get().claimId)) {
-			return;
-		}
-
-		event.setCancelled(true);
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -140,7 +138,7 @@ public final class PaperProtectionListener implements Listener {
 			return;
 		}
 
-		if (claimStore().getClaimAt(event.getBlock().getLocation()).isPresent()) {
+		if (ProtectionRules.stopsFire(claimAt(event.getBlock()))) {
 			event.setCancelled(true);
 		}
 	}
@@ -152,26 +150,36 @@ public final class PaperProtectionListener implements Listener {
 			return;
 		}
 
-		if (claimStore().getClaimAt(event.getBlock().getLocation()).isPresent()) {
+		if (ProtectionRules.stopsFire(claimAt(event.getBlock()))) {
 			event.setCancelled(true);
 		}
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	public void onBlockBurn(BlockBurnEvent event) {
-		if (claimStore().getClaimAt(event.getBlock().getLocation()).isPresent()) {
+		if (ProtectionRules.stopsFire(claimAt(event.getBlock()))) {
 			event.setCancelled(true);
 		}
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	public void onEntityExplode(EntityExplodeEvent event) {
-		event.blockList().removeIf(block -> claimStore().getClaimAt(block.getLocation()).isPresent());
+		event.blockList().removeIf(block -> ProtectionRules.stopsExplodedBlock(claimAt(block)));
 	}
 
 	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	public void onBlockExplode(BlockExplodeEvent event) {
-		event.blockList().removeIf(block -> claimStore().getClaimAt(block.getLocation()).isPresent());
+		event.blockList().removeIf(block -> ProtectionRules.stopsExplodedBlock(claimAt(block)));
+	}
+
+	@EventHandler
+	public void onPlayerQuit(PlayerQuitEvent event) {
+		REFUSALS.forget(event.getPlayer().getUniqueId());
+	}
+
+	/** Bukkit counts fences as interactable, but only leads use them, and claims are often fenced in. */
+	private static boolean reactsToClick(Material type) {
+		return type.isInteractable() && !Tag.FENCES.isTagged(type);
 	}
 
 	private boolean hasDeniedPlacement(BlockPlaceEvent event) {
@@ -184,16 +192,31 @@ public final class PaperProtectionListener implements Listener {
 			return false;
 		}
 
-		return isDenied(event.getPlayer(), event.getBlockPlaced().getLocation());
+		return isDenied(event.getPlayer(), event.getBlockPlaced().getLocation())
+			|| isOtherChestHalfDenied(event.getPlayer(), event.getBlockPlaced());
+	}
+
+	/** Either half of a double chest gives access to all of it, so both must be allowed. */
+	private boolean isOtherChestHalfDenied(Player player, Block block) {
+		if (!(block.getBlockData() instanceof Chest chest) || chest.getType() == Chest.Type.SINGLE) {
+			return false;
+		}
+		BlockFace right = switch (chest.getFacing()) {
+			case NORTH -> BlockFace.EAST;
+			case EAST -> BlockFace.SOUTH;
+			case SOUTH -> BlockFace.WEST;
+			default -> BlockFace.NORTH;
+		};
+		BlockFace otherHalf = chest.getType() == Chest.Type.LEFT ? right : right.getOppositeFace();
+		return isDenied(player, block.getRelative(otherHalf).getLocation());
 	}
 
 	private boolean isDenied(Player player, Location location) {
-		Optional<ClaimData> claim = claimStore().getClaimAt(location);
-		if (claim.isEmpty()) {
-			return false;
-		}
+		return claimStore().getPermission(player, location) == PermissionResult.DENIED;
+	}
 
-		return claimStore().getPermission(claim.get(), player.getUniqueId(), player.hasPermission(ADMIN_PERMISSION)) == PermissionResult.DENIED;
+	private Optional<ClaimData> claimAt(Block block) {
+		return claimStore().getClaimAt(block.getLocation());
 	}
 
 	private PaperClaimStore claimStore() {
@@ -215,14 +238,9 @@ public final class PaperProtectionListener implements Listener {
 	}
 
 	public static void sendBlockedMessage(Player player) {
-		long now = System.currentTimeMillis();
-		Long lastSentAt = LAST_BLOCKED_MESSAGE_AT.get(player.getUniqueId());
-		if (lastSentAt != null && now - lastSentAt < BLOCKED_MESSAGE_COOLDOWN_MILLIS) {
-			return;
+		if (REFUSALS.shouldSend(player.getUniqueId(), PlayerMessages.blocked())) {
+			PaperChat.send(player, PlayerMessages.blocked());
 		}
-
-		LAST_BLOCKED_MESSAGE_AT.put(player.getUniqueId(), now);
-		player.sendMessage(text("You cannot build here yet. Ask the owner to trust you first.", YELLOW));
 	}
 
 	private static void denyItemUse(Player player) {

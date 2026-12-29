@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.7.2 (unreleased)
+
+Important protection fixes, the same commands and messages on Fabric and Paper, and smoother claim outlines. Recommended for every server.
+
+### What's new
+
+- **Name your claims**: stand in your claim and run `/claim rename <name>`, or use `/claim setname <claimId> <name>` for any of your claims. The name shows in lists, messages, and the claim display. Use `clear` as the name to remove it. Other commands still use the claim ID. Admins can name any claim with `/sz setname`
+- **Smoother outlines while selecting and resizing**: the outline now follows your aim about 10 times a second instead of 2.5, and its markers stay in place as the area grows instead of all shifting when you drag certain corners
+- **Less network traffic from claim outlines**: nearby outline markers are now sent together, including the ones from `/claim show`
+- **Wand sounds and particles on Paper**: selecting, claiming, resizing, removing, and cancelling now play the same sounds and particles as on Fabric
+- **Clickable commands on Paper**: `/claim` and `/sz` now have the buttons Fabric already had, for example to teleport, open the Build Access menu, or turn pages. Messages, help, and claim details now read the same on both
+- **More claim details on Fabric**: `/claim info` and `/sz info` now also show the corners and when the claim was created and last active, and `/claim status` shows the claim you are in. Only the owner, trusted players, and admins see who is trusted
+- **New on Fabric**:
+  - `/sz here` shows the claim you are standing in
+  - `/sz limits <player>` shows a player's claim limit, and `/sz limits <player> clear` goes back to the default
+  - `/claim trust` without a claim ID uses the claim you are standing in
+  - The Build Access menu also lists players who are offline, as on Paper
+  - Both players are told when an admin transfers a claim
+- **Less chat spam**: when you try to build, break, or claim where you are not allowed, the same warning now appears at most once every 3 seconds instead of filling chat while you hold the button. The attempts themselves are still always blocked
+- **Changed on Fabric**: `/sz removeall <player>` is now confirmed with `/sz removeall <player> confirm`, as on Paper, instead of running it twice
+- **Remove a claim you are standing in on Paper**: Shift + right-click with the claim wand now also works when you are looking at a block outside the claim
+
+### What's fixed
+
+- **Chests and other blocks are protected on Paper**: players without access could open chests, flip levers, and use other blocks inside a claim with an empty hand or while holding a block or bucket, or use items such as bone meal from their offhand
+- **Chests on the edge of a claim are protected**: they could be opened from outside the claim while holding a block, or by placing a second chest outside to make a double chest
+- **Claims no longer affect the Nether and the End on Fabric**: a claim also blocked players and explosions at the same coordinates in other dimensions
+- **Fire and lava outside a claim no longer start fires inside it on Fabric**. As on Paper, fire inside a claim no longer spreads either
+- **Water, lava, and powder snow can no longer be scooped up from someone else's claim on Fabric**
+- **Beds can no longer be placed so they reach into someone else's claim on Fabric**
+- **Happy ghasts and nautiluses in claims can no longer be ridden by players without access on Fabric**, like other mounts
+- **Animals in claims are safe from explosions on Paper**, as they already were on Fabric. Explosions without a source, such as some set off by other plugins, no longer get past claim protection either
+- **`/sz tp` works from any dimension on Fabric**: it now takes you to the claim in the Overworld. It also puts you on the surface instead of inside the ground when the claim is far away or in another dimension
+- **The Build Access menu closes for a former owner**: someone who had it open while losing the claim could still change who can build on Fabric
+- **Long-range wand clicks work on Paper**: right-clicking with the claim wand only worked on blocks within normal reach, even though the outline followed your aim further away. You can now pick and resize corners from a distance, up to `wandSelectionRangeBlocks`.
+
+### Compatibility notes
+
+- Jars ship for Minecraft `1.21.11`, `26.1.x`, `26.2`, `26.3`, and `26.4.x`, for both Fabric and Paper
+- The `1.21.11` jars run on Java 21+; all `26.x` jars require Java 25
+- Fabric servers on 26.4.x need Fabric API `0.169.4` or newer
+- FastAsyncWorldEdit does not list Minecraft 26.4 support yet, and the version we tested (2.16.1) stops a 26.4.1 server from starting — leave it out until a compatible FAWE release is available
+- Existing configs, claims, and data work unchanged
+
 ## 1.7.1 — 2026-12-28
 
 Performance fixes for Fabric and Paper. Recommended for every server.

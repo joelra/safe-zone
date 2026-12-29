@@ -5,6 +5,8 @@ import com.simpleforapanda.safezone.data.AdminNotification;
 import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.data.GameplayConfig;
 import com.simpleforapanda.safezone.data.OpsSettings;
+import com.simpleforapanda.safezone.text.FabricChat;
+import com.simpleforapanda.safezone.text.PlayerMessages;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -51,8 +53,9 @@ public final class NotificationManager {
 	}
 
 	private void load(FabricPathLayout pathLayout, OpsSettings opsSettings) {
-		this.service = new CommonNotificationService(pathLayout, this.currentTimeSupplier, message -> SafeZone.LOGGER.info(message), "Safe Zone");
-		this.service.load(gameplayConfig(), opsSettings);
+		CommonNotificationService loaded = new CommonNotificationService(pathLayout, this.currentTimeSupplier, message -> SafeZone.LOGGER.info(message), "Safe Zone");
+		loaded.load(gameplayConfig(), opsSettings);
+		this.service = loaded;
 	}
 
 	public synchronized void save() {
@@ -82,7 +85,7 @@ public final class NotificationManager {
 		}
 		List<AdminNotification> pendingNotifications = consumePendingNotifications(player.getUUID().toString());
 		for (AdminNotification notification : pendingNotifications) {
-			PlayerMessageHelper.sendStatus(player, "ADMIN", net.minecraft.ChatFormatting.RED, notification.message);
+			FabricChat.send(player, PlayerMessages.adminNotice(notification.message));
 		}
 	}
 
@@ -100,6 +103,11 @@ public final class NotificationManager {
 
 	public synchronized boolean notificationsEnabled() {
 		return gameplayConfig().notificationsEnabled;
+	}
+
+	/** Replaced on every reload, so do not keep a reference. */
+	public synchronized CommonNotificationService service() {
+		return requireService();
 	}
 
 	private CommonNotificationService requireService() {

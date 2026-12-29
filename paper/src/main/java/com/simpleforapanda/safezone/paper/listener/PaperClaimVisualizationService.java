@@ -8,7 +8,10 @@ import com.simpleforapanda.safezone.manager.ClaimOutline;
 import com.simpleforapanda.safezone.manager.ClaimValidationResult;
 import com.simpleforapanda.safezone.paper.runtime.PaperClaimStore;
 import com.simpleforapanda.safezone.paper.runtime.PaperRuntime;
-import net.kyori.adventure.text.Component;
+import com.simpleforapanda.safezone.paper.text.PaperChat;
+import com.simpleforapanda.safezone.text.ChatLine;
+import com.simpleforapanda.safezone.text.PlayerMessages;
+import io.papermc.paper.math.Position;
 import org.bukkit.Bukkit;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -33,17 +36,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static net.kyori.adventure.text.Component.text;
-import static net.kyori.adventure.text.format.NamedTextColor.AQUA;
-import static net.kyori.adventure.text.format.NamedTextColor.DARK_GRAY;
-import static net.kyori.adventure.text.format.NamedTextColor.GOLD;
-import static net.kyori.adventure.text.format.NamedTextColor.GRAY;
-import static net.kyori.adventure.text.format.NamedTextColor.GREEN;
-import static net.kyori.adventure.text.format.NamedTextColor.RED;
-import static net.kyori.adventure.text.format.NamedTextColor.YELLOW;
 
 public final class PaperClaimVisualizationService implements Listener {
-	private static final int VISUAL_TICK_INTERVAL = 8;
 	private static final int LOCAL_VERTICAL_SEARCH = 6;
 
 	private static final BlockData PREVIEW_EDGE = Material.YELLOW_STAINED_GLASS.createBlockData();
@@ -59,6 +53,8 @@ public final class PaperClaimVisualizationService implements Listener {
 	private final Map<UUID, Map<PreviewBlockPos, BlockData>> activePreviews = new ConcurrentHashMap<>();
 	private final Map<UUID, ConfirmedClaim> activeConfirmations = new ConcurrentHashMap<>();
 	private final Set<UUID> redrawRequests = ConcurrentHashMap.newKeySet();
+	private final Set<UUID> choosingCorner = ConcurrentHashMap.newKeySet();
+	private int ticks;
 	private long pass;
 	private BukkitTask task;
 
@@ -72,7 +68,8 @@ public final class PaperClaimVisualizationService implements Listener {
 		if (this.task != null) {
 			return;
 		}
-		this.task = Bukkit.getScheduler().runTaskTimer(this.plugin, this::tick, VISUAL_TICK_INTERVAL, VISUAL_TICK_INTERVAL);
+		this.task = Bukkit.getScheduler().runTaskTimer(this.plugin, this::tick,
+			ClaimOutline.SELECTION_REFRESH_TICKS, ClaimOutline.SELECTION_REFRESH_TICKS);
 	}
 
 	public void stop() {
@@ -89,11 +86,13 @@ public final class PaperClaimVisualizationService implements Listener {
 		}
 		this.activePreviews.clear();
 		this.activeConfirmations.clear();
+		this.choosingCorner.clear();
 	}
 
 	public void clearPlayer(Player player) {
 		this.activeConfirmations.remove(player.getUniqueId());
-		applyPreview(player, Map.of());
+		this.choosingCorner.remove(player.getUniqueId());
+		applyPreview(player, Map.of(), ClaimOutline.CHANGES_ONLY);
 	}
 
 	@EventHandler
@@ -102,6 +101,7 @@ public final class PaperClaimVisualizationService implements Listener {
 		this.activePreviews.remove(playerId);
 		this.activeConfirmations.remove(playerId);
 		this.redrawRequests.remove(playerId);
+		this.choosingCorner.remove(playerId);
 	}
 
 	// Touching a block makes the server resend it, which wipes an outline marker at that spot,
@@ -125,16 +125,38 @@ public final class PaperClaimVisualizationService implements Listener {
 	private void tick() {
 		SafeZoneConfig config = this.runtime.services().configService().current();
 		PaperClaimStore claimStore = this.runtime.services().claimStore();
-		this.pass++;
+		this.ticks += ClaimOutline.SELECTION_REFRESH_TICKS;
+		if (this.ticks % ClaimOutline.REFRESH_TICKS == 0) {
+			this.ticks = 0;
+			this.pass++;
+			for (Player player : Bukkit.getOnlinePlayers()) {
+				refreshPlayer(player, config, claimStore, this.pass);
+			}
+			return;
+		}
 		for (Player player : Bukkit.getOnlinePlayers()) {
-			refreshPlayer(player, config, claimStore);
+			refreshSelection(player, config, claimStore);
+		}
+	}
+
+	/** Keeps the outline close to the player's aim between passes, while they choose a corner. */
+	private void refreshSelection(Player player, SafeZoneConfig config, PaperClaimStore claimStore) {
+		boolean choosing = this.wandState.isChoosingCorner(player.getUniqueId());
+		boolean wasChoosing = choosing
+			? !this.choosingCorner.add(player.getUniqueId())
+			: this.choosingCorner.remove(player.getUniqueId());
+		// One more refresh after they finish or cancel, so the preview does not linger.
+		if (choosing || wasChoosing) {
+			refreshPlayer(player, config, claimStore, ClaimOutline.CHANGES_ONLY);
 		}
 	}
 
 	public void refreshPlayer(Player player) {
-		refreshPlayer(player, this.runtime.services().configService().current(), this.runtime.services().claimStore());
+		refreshPlayer(player, this.runtime.services().configService().current(), this.runtime.services().claimStore(),
+			ClaimOutline.CHANGES_ONLY);
 	}
 
+	/** Markers are spaced from {@code firstCorner}, so pass the corner that is not moving first. */
 	private static void addPreview(
 		Map<PreviewBlockPos, BlockData> desiredPreview,
 		ClaimCoordinates firstCorner,
@@ -145,12 +167,8 @@ public final class PaperClaimVisualizationService implements Listener {
 		PreviewContext context,
 		int maxOutlineStep
 	) {
-		int minX = Math.min(firstCorner.x(), secondCorner.x());
-		int maxX = Math.max(firstCorner.x(), secondCorner.x());
-		int minZ = Math.min(firstCorner.z(), secondCorner.z());
-		int maxZ = Math.max(firstCorner.z(), secondCorner.z());
-
-		ClaimOutline.forEachMarker(minX, maxX, minZ, maxZ, maxOutlineStep, context.viewerX(), context.viewerZ(),
+		ClaimOutline.forEachMarker(firstCorner.x(), secondCorner.x(), firstCorner.z(), secondCorner.z(), maxOutlineStep,
+			context.viewerX(), context.viewerZ(),
 			(x, z, corner) -> addMarker(desiredPreview, world, context, x, z, corner ? cornerState : edgeState));
 	}
 
@@ -192,131 +210,29 @@ public final class PaperClaimVisualizationService implements Listener {
 			maxOutlineStep);
 	}
 
-	private void applyPreview(Player player, Map<PreviewBlockPos, BlockData> desiredPreview) {
+	private void applyPreview(Player player, Map<PreviewBlockPos, BlockData> desiredPreview, long pass) {
 		Map<PreviewBlockPos, BlockData> previousPreview = this.activePreviews.getOrDefault(player.getUniqueId(), Map.of());
 
-		ClaimOutline.sendUpdates(previousPreview, desiredPreview, this.pass, this.redrawRequests.remove(player.getUniqueId()),
-			pos -> restoreBlock(player, pos),
-			(pos, data) -> sendBlockChange(player, pos, data));
+		World world = player.getWorld();
+		Map<Position, BlockData> changes = new HashMap<>();
+		ClaimOutline.sendUpdates(previousPreview, desiredPreview, pass,
+			pos -> ClaimOutline.resendGroup(pos.x(), pos.z()), this.redrawRequests.remove(player.getUniqueId()),
+			pos -> {
+				// Clients forget markers in unloaded chunks and other worlds, so there is nothing to restore there.
+				if (world.getUID().equals(pos.worldId()) && world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4)) {
+					changes.put(pos.toPosition(), world.getBlockAt(pos.x(), pos.y(), pos.z()).getBlockData());
+				}
+			},
+			(pos, data) -> changes.put(pos.toPosition(), data));
+		if (!changes.isEmpty()) {
+			player.sendMultiBlockChange(changes); // Nearby changes share a packet.
+		}
 
 		if (desiredPreview.isEmpty()) {
 			this.activePreviews.remove(player.getUniqueId());
 		} else {
 			this.activePreviews.put(player.getUniqueId(), new HashMap<>(desiredPreview));
 		}
-	}
-
-	private static void restoreBlock(Player player, PreviewBlockPos pos) {
-		World world = Bukkit.getWorld(pos.worldId());
-		// Clients forget markers in unloaded chunks, so there is nothing to restore there.
-		if (world != null && world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4)) {
-			sendBlockChange(player, pos, world.getBlockAt(pos.x(), pos.y(), pos.z()).getBlockData());
-		}
-	}
-
-	private static void sendBlockChange(Player player, PreviewBlockPos pos, BlockData data) {
-		World world = Bukkit.getWorld(pos.worldId());
-		if (world == null) {
-			return;
-		}
-		player.sendBlockChange(new Location(world, pos.x(), pos.y(), pos.z()), data);
-	}
-
-	private static Component buildPreviewMessage(
-		ClaimCoordinates firstCorner,
-		ClaimCoordinates secondCorner,
-		ClaimValidationResult validation,
-		SafeZoneConfig config
-	) {
-		int width = Math.abs(secondCorner.x() - firstCorner.x()) + 1;
-		int depth = Math.abs(secondCorner.z() - firstCorner.z()) + 1;
-		Component message = text("New area ", GOLD)
-			.append(text(width + "x" + depth, AQUA))
-			.append(separator());
-		if (validation.isAllowed()) {
-			return message
-				.append(text("Right-click to finish", GREEN))
-				.append(separator())
-				.append(text("Shift + right-click to cancel", GRAY));
-		}
-
-		return message.append(validationStatus(validation, config));
-	}
-
-	private static Component buildResizePreviewMessage(
-		PaperClaimWandState.ResizeState resizeState,
-		ClaimCoordinates newCorner,
-		ClaimValidationResult validation,
-		SafeZoneConfig config
-	) {
-		int width = Math.abs(newCorner.x() - resizeState.fixedCorner().x()) + 1;
-		int depth = Math.abs(newCorner.z() - resizeState.fixedCorner().z()) + 1;
-		Component message = text("Resize ", GOLD)
-			.append(text(resizeState.claimId(), YELLOW))
-			.append(text(" ", DARK_GRAY))
-			.append(text(width + "x" + depth, AQUA))
-			.append(separator());
-		if (validation.isAllowed()) {
-			return message
-				.append(text("Right-click to finish", GREEN))
-				.append(separator())
-				.append(text("Shift + right-click to cancel", GRAY));
-		}
-
-		return message.append(validationStatus(validation, config));
-	}
-
-	private static Component buildClaimOverlay(ClaimData claim, PermissionResult permission, boolean pendingRemoval) {
-		String claimSummary = claim.claimId + " " + claim.getWidth() + "x" + claim.getDepth();
-		if (pendingRemoval) {
-			return text("Removing ", RED)
-				.append(text(claimSummary, YELLOW))
-				.append(separator())
-				.append(text("Shift + right-click again to confirm", GRAY));
-		}
-
-		return switch (permission) {
-			case OWNER -> text("Your ", GREEN)
-				.append(text(claimSummary, YELLOW))
-				.append(separator())
-				.append(text("Right-click a corner to resize", AQUA))
-				.append(separator())
-				.append(text("Shift + right-click inside to remove", GRAY));
-			case TRUSTED -> text(claim.ownerName + " ", AQUA)
-				.append(text(claimSummary, YELLOW))
-				.append(separator())
-				.append(text("You can build here", GREEN));
-			case ADMIN_BYPASS -> text("Admin ", GOLD)
-				.append(text("view", YELLOW))
-				.append(separator())
-				.append(text(claim.ownerName + " ", AQUA))
-				.append(text(claimSummary, YELLOW));
-			case DENIED -> text(claim.ownerName + " ", RED)
-				.append(text(claimSummary, YELLOW))
-				.append(separator())
-				.append(text("You cannot build here", GRAY));
-		};
-	}
-
-	private static Component validationStatus(ClaimValidationResult validation, SafeZoneConfig config) {
-		return switch (validation.failure()) {
-			case DIMENSION_NOT_ALLOWED -> text("Overworld only", RED);
-			case CLAIM_LIMIT_REACHED -> text("Claim limit reached", RED);
-			case CLAIM_TOO_LARGE -> text(
-				"Too big (max " + config.gameplay.maxClaimWidth + "x" + config.gameplay.maxClaimDepth + ")",
-				RED);
-			case TOO_CLOSE_TO_EXISTING_CLAIM -> text(
-				"Too close to " + conflictingClaimName(validation.conflictingClaim()),
-				RED);
-		};
-	}
-
-	private static String conflictingClaimName(ClaimData claim) {
-		return claim == null ? "another area" : claim.ownerName + " (" + claim.claimId + ")";
-	}
-
-	private static Component separator() {
-		return text(" • ", DARK_GRAY);
 	}
 
 	private static ClaimCoordinates resolvePreviewTarget(Player player, int rangeBlocks) {
@@ -387,9 +303,9 @@ public final class PaperClaimVisualizationService implements Listener {
 		return block.getType() == Material.SNOW;
 	}
 
-	private void refreshPlayer(Player player, SafeZoneConfig config, PaperClaimStore claimStore) {
+	private void refreshPlayer(Player player, SafeZoneConfig config, PaperClaimStore claimStore, long pass) {
 		Map<PreviewBlockPos, BlockData> desiredPreview = new HashMap<>();
-		Component overlayMessage = null;
+		ChatLine overlayMessage = null;
 		boolean wandInMainHand = PaperClaimWandSupport.isClaimWand(player.getInventory().getItemInMainHand(), config.gameplay);
 		boolean wandInOffhand = PaperClaimWandSupport.isClaimWand(player.getInventory().getItemInOffHand(), config.gameplay);
 		boolean holdingWand = wandInMainHand || wandInOffhand;
@@ -402,7 +318,7 @@ public final class PaperClaimVisualizationService implements Listener {
 			if (claimStore.isClaimShowEnabled(player.getUniqueId()) && claimStore.isClaimWorld(player.getWorld())) {
 				addAlwaysShowOutlines(desiredPreview, player, claimStore, config);
 			}
-			applyPreview(player, desiredPreview);
+			applyPreview(player, desiredPreview, pass);
 			return;
 		}
 
@@ -434,7 +350,10 @@ public final class PaperClaimVisualizationService implements Listener {
 				resizeContext,
 				outlineStep);
 			addConflictingClaimPreview(desiredPreview, validation.conflictingClaim(), player.getWorld(), resizeContext, outlineStep);
-			overlayMessage = buildResizePreviewMessage(resizeState.get(), lookTarget, validation, config);
+			overlayMessage = PlayerMessages.resizePreview(
+				claimStore.getClaim(resizeState.get().claimId()).map(ClaimData::displayName).orElse(resizeState.get().claimId()),
+				resizeState.get().fixedCorner(), lookTarget,
+				validation, config.gameplay);
 		} else if (firstSelection.isPresent()) {
 			ClaimValidationResult validation = claimStore.validateNewClaim(
 				player.getWorld(),
@@ -451,7 +370,7 @@ public final class PaperClaimVisualizationService implements Listener {
 				selectionContext,
 				outlineStep);
 			addConflictingClaimPreview(desiredPreview, validation.conflictingClaim(), player.getWorld(), selectionContext, outlineStep);
-			overlayMessage = buildPreviewMessage(firstSelection.get().corner(), lookTarget, validation, config);
+			overlayMessage = PlayerMessages.newAreaPreview(firstSelection.get().corner(), lookTarget, validation, config.gameplay);
 		} else {
 			// Check active confirmation first (just created/resized a claim)
 			ConfirmedClaim confirmation = this.activeConfirmations.get(player.getUniqueId());
@@ -479,7 +398,7 @@ public final class PaperClaimVisualizationService implements Listener {
 				PermissionResult permission = claimStore.getPermission(
 					claim.get(),
 					player.getUniqueId(),
-					player.hasPermission("safezone.command.admin"));
+					PaperClaimStore.isAdmin(player));
 				if (confirmation != null) {
 					// Player just claimed this — they own it regardless of standing position
 					permission = PermissionResult.OWNER;
@@ -494,7 +413,7 @@ public final class PaperClaimVisualizationService implements Listener {
 					player.getWorld(),
 					context,
 					outlineStep);
-				overlayMessage = buildClaimOverlay(claim.get(), permission, pendingRemoval);
+				overlayMessage = PlayerMessages.claimOverlay(claim.get(), permission, pendingRemoval);
 			}
 
 			if (claimStore.isClaimShowEnabled(player.getUniqueId()) && claimStore.isClaimWorld(player.getWorld())) {
@@ -502,9 +421,9 @@ public final class PaperClaimVisualizationService implements Listener {
 			}
 		}
 
-		applyPreview(player, desiredPreview);
+		applyPreview(player, desiredPreview, pass);
 		if (overlayMessage != null) {
-			player.sendActionBar(overlayMessage);
+			player.sendActionBar(PaperChat.component(overlayMessage));
 		}
 	}
 
@@ -564,6 +483,9 @@ public final class PaperClaimVisualizationService implements Listener {
 	}
 
 	private record PreviewBlockPos(UUID worldId, int x, int y, int z) {
+		private Position toPosition() {
+			return Position.block(this.x, this.y, this.z);
+		}
 	}
 
 	private record ConfirmedClaim(ClaimData claim, long expiresAt) {
