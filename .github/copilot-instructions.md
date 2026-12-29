@@ -15,7 +15,7 @@ Run tasks are per Minecraft version (Stonecutter node paths — swap `26.4.1` fo
 - `.\gradlew.bat ":fabric:26.4.1:runDatagen"`
 - `.\gradlew.bat ":paper:26.4.1:runServer"`
 
-This is a **multi-version** project built with [Stonecutter](https://stonecutter.kikugie.dev/) 0.9 + `loom-back-compat`, targeting Minecraft `1.21.11`, `26.1.2`, `26.2`, `26.3`, and `26.4.1` from one source tree. Supported versions live in `settings.gradle.kts`; per-version coordinates in `versions\<mc>\gradle.properties`; version-specific source is guarded with Stonecutter `//?` comments. `26.4.1` is the `vcsVersion` — run `.\gradlew.bat "Set active project to 26.4.1"` before committing. There is no dedicated lint or format task. CI installs Java 21 and 25 and runs `build`; the toolchain picks Java 25 for 26.1+ and Java 21 for 1.21.11.
+This is a **multi-version** project built with [Stonecutter](https://stonecutter.kikugie.dev/) 0.10 + `loom-back-compat`, targeting Minecraft `1.21.11`, `26.1.2`, `26.2`, `26.3`, and `26.4.1` from one source tree. Supported versions live in `settings.gradle.kts`; per-version coordinates in `versions\<mc>\gradle.properties`; version-specific source is guarded with Stonecutter `//?` comments. `26.4.1` is the `vcsVersion` — run `.\gradlew.bat "Set active project to 26.4.1"` before committing. There is no dedicated lint or format task. CI installs Java 21 and 25 and runs `build`; the toolchain picks Java 25 for 26.1+ and Java 21 for 1.21.11.
 
 ## Repository focus
 

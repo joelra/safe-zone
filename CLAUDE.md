@@ -35,7 +35,7 @@ CI installs Java 21 and 25 and runs `build`; the Gradle toolchain picks Java 25 
 
 ## Multi-version (Stonecutter)
 
-This is a **multi-version** project built with [Stonecutter](https://stonecutter.kikugie.dev/) 0.9 + `loom-back-compat`. One source tree targets Minecraft `1.21.11`, `26.1.2`, `26.2`, `26.3`, and `26.4.1`.
+This is a **multi-version** project built with [Stonecutter](https://stonecutter.kikugie.dev/) 0.10 + `loom-back-compat`. One source tree targets Minecraft `1.21.11`, `26.1.2`, `26.2`, `26.3`, and `26.4.1`.
 
 - Supported versions and the branch layout (`common`, `fabric`, `paper` branches) are declared in `settings.gradle.kts`.
 - Shared properties live in `gradle.properties`; per-version coordinates in `versions\<mc>\gradle.properties` (read from a branch via `stonecutter.node.sibling("").project.property(...)`).
