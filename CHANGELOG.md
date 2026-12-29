@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.1 (unreleased)
+## 1.7.1 — 2026-12-28
 
 Performance fixes for Fabric and Paper. Recommended for every server.
 
