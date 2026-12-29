@@ -2,11 +2,12 @@
 
 ## 1.7.0 (unreleased)
 
-Minecraft 26.4 support on Fabric and Paper.
+Minecraft 26.4 support on Fabric and Paper, and a fix for config edits being lost on restart.
 
 ### What's new
 
 - **Minecraft 26.4 and 26.4.1 support** on Fabric and Paper — pick the `+26.4.1` jar for either version, e.g. `SafeZone-Paper-1.7.0+26.4.1.jar` for a Paper server on 26.4.1
+- **Config edits survive a restart**: changes made to `config.json` while the server was running were overwritten with the old settings when it stopped. This is fixed on every supported Minecraft version. Use `/sz reload` to apply edits without restarting — Minecraft's own `/reload` does not reload Safe Zone.
 
 ### Compatibility notes
 

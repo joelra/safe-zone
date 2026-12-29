@@ -91,7 +91,6 @@ public final class PaperRuntime {
 		unregisterFawe();
 		this.services.claimStore().save();
 		this.services.notificationStore().save(config);
-		this.services.configService().save();
 		this.services.auditLogger().unload();
 		this.context.logger().info("Safe Zone Paper runtime disabled");
 	}

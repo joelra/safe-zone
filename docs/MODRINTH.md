@@ -126,7 +126,7 @@ Safe Zone stores gameplay and ops settings together in one pretty-printed `confi
 - `windChargeKnockbackInClaims` — `true`; set `false` to suppress wind-charge knockback for players standing inside claims (the wilderness is never affected)
 - `wandRemoveConfirmSeconds` — `5`
 - `commandRemoveConfirmSeconds` — `10`
-- `wandSelectionRangeBlocks` — `30`; `0` uses the maximum supported range
+- `wandSelectionRangeBlocks` — `64`; `0` uses the maximum supported range
 
 ### Ops defaults
 
@@ -139,7 +139,7 @@ Safe Zone stores gameplay and ops settings together in one pretty-printed `confi
 
 - Claims are **Overworld-only** and **full-height columns**
 - All JSON state saves atomically; config JSON stays pretty-printed, runtime state is compact
-- `/sz reload` reloads `config.json` and data
+- `/sz reload` reloads `config.json` and data (Minecraft's own `/reload` does not)
 
 ## Protection coverage
 

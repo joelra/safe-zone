@@ -207,6 +207,8 @@ If `region-restrictions` is left as `false` (the FAWE default), FAWE skips all m
 | Fabric | `mods\` | `<world>\safe-zone\config.json` | `<world>\safe-zone\` | `<world>\safe-zone\safe-zone_audit.log` |
 | Paper | `plugins\` | `plugins\SafeZone\config.json` | `plugins\SafeZone\data\` | `plugins\SafeZone\logs\audit.log` |
 
+Edit `config.json` at any time, then run `/sz reload` or restart the server to apply it. Minecraft's own `/reload` does not reload Safe Zone.
+
 ### Rules at a glance
 
 - Claims are **Overworld-only**
@@ -239,7 +241,7 @@ If `region-restrictions` is left as `false` (the FAWE default), FAWE skips all m
 | `notificationRetentionDays` | `30` | Integer `>= 1` | How long queued offline notices are kept before pruning |
 | `wandRemoveConfirmSeconds` | `5` | Integer `>= 1` | Confirmation window for wand-based claim removal |
 | `commandRemoveConfirmSeconds` | `10` | Integer `>= 1` | Confirmation window for `/claim remove` |
-| `wandSelectionRangeBlocks` | `30` | Integer `>= 0` | Claim wand selection and preview range; `0` uses the maximum supported range |
+| `wandSelectionRangeBlocks` | `64` | Integer `>= 0` | Claim wand selection and preview range; `0` uses the maximum supported range |
 
 ### Ops settings
 

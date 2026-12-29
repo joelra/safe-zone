@@ -77,7 +77,9 @@ public final class ConfigManager {
 			this.config.ops.recoverFromBackupOnLoadFailure);
 	}
 
-	public synchronized void save() {
+	// Only for creating the initial file. config.json belongs to the admin: it is never changed
+	// in-game, so saving it on shutdown would discard edits made while the server was running.
+	private void save() {
 		if (this.configFilePath == null) {
 			return;
 		}
