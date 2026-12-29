@@ -1,19 +1,20 @@
 package com.simpleforapanda.safezone.item;
 
-import com.simpleforapanda.safezone.data.GameplayConfig;
 import com.simpleforapanda.safezone.data.ClaimCoordinates;
+import com.simpleforapanda.safezone.data.GameplayConfig;
 import com.simpleforapanda.safezone.manager.ClaimCreationResult;
 import com.simpleforapanda.safezone.manager.ClaimManager;
 import com.simpleforapanda.safezone.manager.ClaimValidationFailure;
-import com.simpleforapanda.safezone.manager.PlayerMessageHelper;
 import com.simpleforapanda.safezone.manager.TitleMessageHelper;
+import com.simpleforapanda.safezone.text.ChatLine;
+import com.simpleforapanda.safezone.text.FabricChat;
+import com.simpleforapanda.safezone.text.PlayerMessages;
+import com.simpleforapanda.safezone.text.RefusalLimiter;
 import com.simpleforapanda.safezone.text.SafeZoneText;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.permissions.Permission;
-import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -31,6 +32,7 @@ public final class ClaimWandHandler {
 	private final Map<UUID, PendingRemoval> pendingRemovals = new ConcurrentHashMap<>();
 	private final Map<UUID, ResizeState> resizeStates = new ConcurrentHashMap<>();
 	private final Map<UUID, com.simpleforapanda.safezone.data.ClaimData> pendingConfirmations = new ConcurrentHashMap<>();
+	private final RefusalLimiter refusals = new RefusalLimiter();
 
 	public ClaimWandHandler(ClaimManager claimManager) {
 		this.claimManager = claimManager;
@@ -54,7 +56,7 @@ public final class ClaimWandHandler {
 		}
 
 		if (!hasWandAccess(player, clickedPos)) {
-			PlayerMessageHelper.sendError(player, SafeZoneText.wandForeignClaimDenied());
+			refuse(player, PlayerMessages.wandForeignClaim());
 			return InteractionResult.FAIL;
 		}
 
@@ -71,12 +73,11 @@ public final class ClaimWandHandler {
 			this.pendingConfirmations.put(player.getUUID(), result.claim());
 			spawnCornerParticles(level, clickedPos, false);
 			playFeedback(level, clickedPos, SoundEvents.PLAYER_LEVELUP, 0.75F, 1.0F);
-			PlayerMessageHelper.sendStatus(player, "RESIZED", net.minecraft.ChatFormatting.GREEN,
-				SafeZoneText.wandResized(formatClaimSummary(result.claim())));
+			FabricChat.send(player, PlayerMessages.resized(result.claim()));
 			return InteractionResult.SUCCESS;
 		}
 
-		var clickedClaim = this.claimManager.getClaimAt(clickedPos);
+		var clickedClaim = this.claimManager.getClaimAt(player.level(), clickedPos);
 		ClaimCoordinates clickedCoordinates = new ClaimCoordinates(clickedPos.getX(), clickedPos.getY(), clickedPos.getZ());
 		if (clickedClaim.isPresent() && clickedClaim.get().owns(player.getUUID()) && clickedClaim.get().isCorner(clickedCoordinates)) {
 			ClaimCoordinates oppositeCorner = clickedClaim.get().getOppositeCorner(clickedCoordinates);
@@ -86,9 +87,7 @@ public final class ClaimWandHandler {
 			this.pendingRemovals.remove(player.getUUID());
 			playFeedback(level, clickedPos, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.7F, 1.05F);
 			TitleMessageHelper.showHint(player, SafeZoneText.RESIZE_READY_TITLE, SafeZoneText.RESIZE_READY_SUBTITLE);
-			PlayerMessageHelper.sendStatus(player, "RESIZE", net.minecraft.ChatFormatting.AQUA,
-				SafeZoneText.wandResizePickedUp(formatClaimSummary(clickedClaim.get())));
-			PlayerMessageHelper.sendStep(player, SafeZoneText.wandResizeStep(wandName()));
+			FabricChat.send(player, PlayerMessages.resizePickedUp(clickedClaim.get(), wandName()));
 			return InteractionResult.SUCCESS;
 		}
 
@@ -99,9 +98,7 @@ public final class ClaimWandHandler {
 			spawnCornerParticles(level, clickedPos, true);
 			playFeedback(level, clickedPos, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.8F, 1.2F);
 			TitleMessageHelper.showHint(player, SafeZoneText.CORNER_SAVED_TITLE, SafeZoneText.CORNER_SAVED_SUBTITLE);
-			PlayerMessageHelper.sendStatus(player, "CORNER 1", net.minecraft.ChatFormatting.GREEN,
-				SafeZoneText.wandCornerSaved());
-			PlayerMessageHelper.sendStep(player, SafeZoneText.wandCornerStep(wandName()));
+			FabricChat.send(player, PlayerMessages.cornerSaved(wandName()));
 			return InteractionResult.SUCCESS;
 		}
 
@@ -116,24 +113,21 @@ public final class ClaimWandHandler {
 		this.pendingConfirmations.put(player.getUUID(), result.claim());
 		spawnCornerParticles(level, clickedPos, false);
 		playFeedback(level, clickedPos, SoundEvents.PLAYER_LEVELUP, 0.75F, 1.0F);
-		PlayerMessageHelper.sendStatus(player, "CLAIMED", net.minecraft.ChatFormatting.GREEN,
-			SafeZoneText.wandClaimed(formatClaimSummary(result.claim())));
-		PlayerMessageHelper.sendStep(player, SafeZoneText.wandShareStep(wandName()));
+		FabricChat.send(player, PlayerMessages.claimed(result.claim(), wandName()));
 		return InteractionResult.SUCCESS;
 	}
 
 	private boolean tryHandleRemoval(ServerPlayer player, ServerLevel level, BlockPos clickedPos) {
-		var claim = this.claimManager.getClaimAt(clickedPos);
+		var claim = this.claimManager.getClaimAt(player.level(), clickedPos);
 		if (claim.isEmpty() || !claim.get().owns(player.getUUID())) {
 			// Fallback: if the click landed outside the claim (e.g. extended wand reach while
 			// looking horizontally), check whether the player is standing inside their own claim.
-			claim = this.claimManager.getClaimAt(player.blockPosition());
+			claim = this.claimManager.getClaimAt(player.level(), player.blockPosition());
 		}
 		if (claim.isEmpty() || !claim.get().owns(player.getUUID())) {
 			return false;
 		}
 
-		String claimSummary = formatClaimSummary(claim.get());
 		long now = System.currentTimeMillis();
 		PendingRemoval pendingRemoval = this.pendingRemovals.get(player.getUUID());
 		if (pendingRemoval != null && pendingRemoval.matches(claim.get().claimId, now)) {
@@ -143,17 +137,14 @@ public final class ClaimWandHandler {
 			this.resizeStates.remove(player.getUUID());
 			level.sendParticles(ParticleTypes.POOF, clickedPos.getX() + 0.5D, clickedPos.getY() + 1.0D, clickedPos.getZ() + 0.5D, 12, 0.45D, 0.35D, 0.45D, 0.02D);
 			playFeedback(level, clickedPos, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.9F, 0.65F);
-			PlayerMessageHelper.sendStatus(player, "REMOVED", net.minecraft.ChatFormatting.RED,
-				SafeZoneText.wandRemoved(claimSummary));
+			FabricChat.send(player, PlayerMessages.removed(claim.get()));
 			return true;
 		}
 
 		GameplayConfig gameplayConfig = this.claimManager.getGameplayConfig();
 		this.pendingRemovals.put(player.getUUID(), new PendingRemoval(claim.get().claimId, now + gameplayConfig.wandRemoveConfirmWindowMillis()));
 		TitleMessageHelper.showHint(player, SafeZoneText.REMOVE_AREA_TITLE, SafeZoneText.REMOVE_AREA_SUBTITLE);
-		PlayerMessageHelper.sendWarning(player, SafeZoneText.wandRemovePrompt(claimSummary));
-		PlayerMessageHelper.sendStep(player,
-			SafeZoneText.wandRemoveConfirmStep(gameplayConfig.wandRemoveConfirmSeconds));
+		FabricChat.send(player, PlayerMessages.removePrompt(claim.get(), gameplayConfig.wandRemoveConfirmSeconds));
 		playFeedback(level, clickedPos, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.65F, 0.5F);
 		return true;
 	}
@@ -165,8 +156,7 @@ public final class ClaimWandHandler {
 		}
 
 		this.pendingRemovals.remove(player.getUUID());
-		PlayerMessageHelper.sendInfo(player, SafeZoneText.CLAIM_ACTION_CANCELLED);
-		PlayerMessageHelper.sendStep(player, SafeZoneText.CLAIM_STEP_RESTART);
+		FabricChat.send(player, PlayerMessages.selectionCancelled());
 		return true;
 	}
 
@@ -177,31 +167,27 @@ public final class ClaimWandHandler {
 		}
 
 		this.pendingRemovals.remove(player.getUUID());
-		PlayerMessageHelper.sendInfo(player, SafeZoneText.CLAIM_RESIZE_CANCELLED);
-		PlayerMessageHelper.sendStep(player, SafeZoneText.CLAIM_STEP_RETRY_RESIZE);
+		FabricChat.send(player, PlayerMessages.resizeCancelled());
 		return true;
 	}
 
 	private boolean hasWandAccess(ServerPlayer player, BlockPos pos) {
-		var claim = this.claimManager.getClaimAt(pos);
+		var claim = this.claimManager.getClaimAt(player.level(), pos);
 		return claim.isEmpty()
 			|| claim.get().owns(player.getUUID())
 			|| claim.get().isTrusted(player.getUUID())
-			|| player.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS));
+			|| ClaimManager.isAdmin(player);
 	}
 
 	private void sendValidationFailure(ServerPlayer player, ClaimValidationFailure failure, com.simpleforapanda.safezone.data.ClaimData conflictingClaim) {
-		GameplayConfig gameplayConfig = this.claimManager.getGameplayConfig();
-		String message = switch (failure) {
-			case DIMENSION_NOT_ALLOWED -> SafeZoneText.validationOverworldSentence();
-			case CLAIM_LIMIT_REACHED -> SafeZoneText.validationClaimLimitSentence(this.claimManager.getMaxClaims(player.getUUID()));
-			case CLAIM_TOO_LARGE -> SafeZoneText.validationTooBigSentence(gameplayConfig.maxClaimWidth, gameplayConfig.maxClaimDepth);
-			case TOO_CLOSE_TO_EXISTING_CLAIM -> conflictingClaim == null
-				? SafeZoneText.validationTooCloseSentence(gameplayConfig.effectiveMinDistance())
-				: SafeZoneText.validationTooCloseSentence(conflictingClaim.ownerName, conflictingClaim.claimId);
-		};
+		refuse(player, PlayerMessages.cannotClaim(failure, conflictingClaim, this.claimManager.getGameplayConfig(),
+			this.claimManager.getMaxClaims(player.getUUID())));
+	}
 
-		PlayerMessageHelper.sendError(player, message);
+	private void refuse(ServerPlayer player, ChatLine message) {
+		if (this.refusals.shouldSend(player.getUUID(), message)) {
+			FabricChat.send(player, message);
+		}
 	}
 
 	public Optional<com.simpleforapanda.safezone.data.ClaimData> takeConfirmation(UUID playerId) {
@@ -212,8 +198,15 @@ public final class ClaimWandHandler {
 		return Optional.ofNullable(this.firstCorners.get(playerId));
 	}
 
-	public boolean hasPendingSelection(UUID playerId) {
-		return this.firstCorners.containsKey(playerId);
+	/** Whether the player is choosing the second corner of a new claim or a new corner for a resize. */
+	public boolean isChoosingCorner(UUID playerId) {
+		return this.firstCorners.containsKey(playerId) || this.resizeStates.containsKey(playerId);
+	}
+
+	/** Whether the player is in the middle of selecting, resizing, or confirming a removal. */
+	public boolean hasPendingState(UUID playerId) {
+		PendingRemoval removal = this.pendingRemovals.get(playerId);
+		return isChoosingCorner(playerId) || removal != null && System.currentTimeMillis() <= removal.expiresAt();
 	}
 
 	public boolean clearPlayer(UUID playerId) {
@@ -221,6 +214,7 @@ public final class ClaimWandHandler {
 		boolean clearedResize = this.resizeStates.remove(playerId) != null;
 		boolean clearedRemoval = this.pendingRemovals.remove(playerId) != null;
 		this.pendingConfirmations.remove(playerId);
+		this.refusals.forget(playerId);
 		return clearedSelection || clearedResize || clearedRemoval;
 	}
 
@@ -236,7 +230,7 @@ public final class ClaimWandHandler {
 			return false;
 		}
 
-		PlayerMessageHelper.sendInfo(player, SafeZoneText.wandPutAwayCancelled(wandName()));
+		FabricChat.send(player, PlayerMessages.wandPutAway(wandName()));
 		return true;
 	}
 
@@ -265,12 +259,23 @@ public final class ClaimWandHandler {
 		return ModItems.createClaimWandStack(this.claimManager.getGameplayConfig());
 	}
 
-	public String wandName() {
-		return ModItems.claimWandName(this.claimManager.getGameplayConfig());
+	/** Hands the player a wand and returns whether it fit; otherwise it drops at their feet. */
+	public boolean giveWand(ServerPlayer player) {
+		ItemStack claimWand = createClaimWandStack();
+		if (player.getInventory().add(claimWand)) {
+			return true;
+		}
+		// 26.3 added a Prediction argument; server-granted items are SERVER_ONLY (as for advancement rewards).
+		//? if >=26.3 {
+		player.drop(claimWand, false, net.minecraft.util.Prediction.SERVER_ONLY);
+		//?} else {
+		/*player.drop(claimWand, false);
+		*///?}
+		return false;
 	}
 
-	private static String formatClaimSummary(com.simpleforapanda.safezone.data.ClaimData claim) {
-		return claim.claimId + " (" + claim.getWidth() + "x" + claim.getDepth() + ")";
+	public String wandName() {
+		return ModItems.claimWandName(this.claimManager.getGameplayConfig());
 	}
 
 	private static void spawnCornerParticles(ServerLevel level, BlockPos pos, boolean firstCorner) {

@@ -9,6 +9,7 @@
 		"FireBlockMixin",
 		"FlowingFluidMixin",
 		"ItemFrameMixin",
+		"LavaFluidMixin",
 		"ServerExplosionMixin",
 		"VehicleEntityMixin"
 	],

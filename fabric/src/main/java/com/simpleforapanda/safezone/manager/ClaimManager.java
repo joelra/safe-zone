@@ -11,7 +11,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 
 import java.util.List;
 import java.util.Objects;
@@ -33,13 +35,15 @@ public final class ClaimManager {
 
 	public synchronized void load(MinecraftServer server) {
 		Objects.requireNonNull(server, "server");
-		this.server = server;
-		this.service = new CommonClaimService(
+		// Swap only after loading worked, so a failed reload keeps the claims that are in memory.
+		CommonClaimService loaded = new CommonClaimService(
 			FabricPathLayout.fromServer(server),
 			PersistentStateHelper.JsonOutput.COMPACT,
 			message -> SafeZone.LOGGER.info(message),
 			"Safe Zone");
-		this.service.load(ConfigManager.getInstance().getGameplayConfig(), ConfigManager.getInstance().getOpsSettings());
+		loaded.load(ConfigManager.getInstance().getGameplayConfig(), ConfigManager.getInstance().getOpsSettings());
+		this.server = server;
+		this.service = loaded;
 
 		GameplayConfig gameplayConfig = this.service.getGameplayConfig();
 		SafeZone.LOGGER.info(
@@ -84,8 +88,12 @@ public final class ClaimManager {
 		return requireService().getClaim(claimId);
 	}
 
-	public synchronized Optional<ClaimData> getClaimAt(BlockPos pos) {
-		return requireService().getClaimAt(toClaimCoordinates(pos));
+	/** Claims exist only in the Overworld, so the same coordinates in another dimension are never claimed. */
+	public synchronized Optional<ClaimData> getClaimAt(LevelReader level, BlockPos pos) {
+		if (!(level instanceof Level claimLevel) || claimLevel.dimension() != Level.OVERWORLD) {
+			return Optional.empty();
+		}
+		return requireService().getClaimAt(coordinates(pos));
 	}
 
 	public synchronized List<ClaimData> getClaimsForOwner(UUID ownerId) {
@@ -142,7 +150,7 @@ public final class ClaimManager {
 	}
 
 	public synchronized PermissionResult canBuild(ServerPlayer player, BlockPos pos) {
-		Optional<ClaimData> claim = getClaimAt(pos);
+		Optional<ClaimData> claim = getClaimAt(player.level(), pos);
 		if (claim.isEmpty()) {
 			return PermissionResult.OWNER;
 		}
@@ -150,15 +158,15 @@ public final class ClaimManager {
 		return requireService().getPermission(
 			claim.get(),
 			player.getUUID(),
-			player.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS)));
+			isAdmin(player));
 	}
 
 	public synchronized ClaimValidationResult validateNewClaim(Level level, UUID ownerId, BlockPos firstCorner, BlockPos secondCorner) {
 		return requireService().validateNewClaim(
 			level.dimension() == Level.OVERWORLD,
 			ownerId,
-			toClaimCoordinates(firstCorner),
-			toClaimCoordinates(secondCorner));
+			coordinates(firstCorner),
+			coordinates(secondCorner));
 	}
 
 	public synchronized ClaimValidationResult validateResizedClaim(String claimId, Level level, UUID ownerId, BlockPos fixedCorner, BlockPos newCorner) {
@@ -166,8 +174,8 @@ public final class ClaimManager {
 			level.dimension() == Level.OVERWORLD,
 			ownerId,
 			claimId,
-			toClaimCoordinates(fixedCorner),
-			toClaimCoordinates(newCorner));
+			coordinates(fixedCorner),
+			coordinates(newCorner));
 	}
 
 	public synchronized ClaimCreationResult createClaim(ServerPlayer owner, BlockPos firstCorner, BlockPos secondCorner) {
@@ -175,8 +183,8 @@ public final class ClaimManager {
 			owner.level().dimension() == Level.OVERWORLD,
 			owner.getUUID(),
 			owner.getName().getString(),
-			toClaimCoordinates(firstCorner),
-			toClaimCoordinates(secondCorner));
+			coordinates(firstCorner),
+			coordinates(secondCorner));
 	}
 
 	public synchronized ClaimCreationResult resizeClaim(ServerPlayer owner, String claimId, BlockPos fixedCorner, BlockPos newCorner) {
@@ -184,8 +192,8 @@ public final class ClaimManager {
 			owner.level().dimension() == Level.OVERWORLD,
 			owner.getUUID(),
 			claimId,
-			toClaimCoordinates(fixedCorner),
-			toClaimCoordinates(newCorner));
+			coordinates(fixedCorner),
+			coordinates(newCorner));
 	}
 
 	public synchronized boolean setPlayerTrusted(String claimId, UUID playerId, boolean trusted) {
@@ -220,6 +228,19 @@ public final class ClaimManager {
 		return requireService().refreshOwnerClaimsOnLogin(ownerId);
 	}
 
+	/** The loaded claims. Replaced on every reload, so do not keep a reference. */
+	public synchronized CommonClaimService service() {
+		return requireService();
+	}
+
+	public static boolean isAdmin(ServerPlayer player) {
+		return isAdmin(player.permissions());
+	}
+
+	public static boolean isAdmin(PermissionSet permissions) {
+		return permissions.hasPermission(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS));
+	}
+
 	private CommonClaimService requireService() {
 		if (this.service == null) {
 			throw new IllegalStateException("ClaimManager is not attached to a server");
@@ -227,7 +248,7 @@ public final class ClaimManager {
 		return this.service;
 	}
 
-	private static ClaimCoordinates toClaimCoordinates(BlockPos pos) {
+	public static ClaimCoordinates coordinates(BlockPos pos) {
 		return new ClaimCoordinates(pos.getX(), pos.getY(), pos.getZ());
 	}
 }

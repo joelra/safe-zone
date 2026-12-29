@@ -24,7 +24,7 @@ public abstract class BlockAttachedEntityMixin {
 	@Inject(method = "ignoreExplosion", at = @At("HEAD"), cancellable = true)
 	@SuppressWarnings("DataFlowIssue")
 	private void safezone$ignoreClaimExplosion(Explosion explosion, CallbackInfoReturnable<Boolean> cir) {
-		if (ClaimEntityProtection.shouldIgnoreExplosion((BlockAttachedEntity) (Object) this, explosion)) {
+		if (ClaimEntityProtection.shouldIgnoreExplosion((BlockAttachedEntity) (Object) this)) {
 			cir.setReturnValue(true);
 		}
 	}

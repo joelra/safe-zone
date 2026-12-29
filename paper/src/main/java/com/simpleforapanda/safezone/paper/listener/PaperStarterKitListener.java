@@ -5,6 +5,8 @@ import com.simpleforapanda.safezone.data.SafeZoneConfig;
 import com.simpleforapanda.safezone.manager.ClaimExpiryRefreshResult;
 import com.simpleforapanda.safezone.paper.runtime.PaperClaimStore;
 import com.simpleforapanda.safezone.paper.runtime.PaperRuntime;
+import com.simpleforapanda.safezone.paper.text.PaperChat;
+import com.simpleforapanda.safezone.text.PlayerMessages;
 import com.simpleforapanda.safezone.text.SafeZoneText;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -15,10 +17,6 @@ import org.bukkit.inventory.ItemStack;
 import java.util.Map;
 import java.util.Objects;
 
-import static net.kyori.adventure.text.Component.text;
-import static net.kyori.adventure.text.format.NamedTextColor.GRAY;
-import static net.kyori.adventure.text.format.NamedTextColor.GREEN;
-import static net.kyori.adventure.text.format.NamedTextColor.YELLOW;
 
 public final class PaperStarterKitListener implements Listener {
 	private final PaperRuntime runtime;
@@ -34,11 +32,7 @@ public final class PaperStarterKitListener implements Listener {
 		PaperClaimStore claimStore = this.runtime.services().claimStore();
 		ClaimExpiryRefreshResult expiryRefresh = claimStore.refreshOwnerClaimsOnLogin(player.getUniqueId());
 		if (expiryRefresh.hasExpiredClaims()) {
-			player.sendMessage(text(
-				expiryRefresh.expiredClaimIds().size() == 1
-					? "One safe zone expired while you were away and was removed."
-					: expiryRefresh.expiredClaimIds().size() + " safe zones expired while you were away and were removed.",
-				YELLOW));
+			PaperChat.send(player, PlayerMessages.claimsExpired(expiryRefresh.expiredClaimIds().size()));
 		}
 		this.runtime.services().notificationStore().deliverPendingNotifications(player, config);
 		if (!config.gameplay.starterKitEnabled || claimStore.hasReceivedStarterKit(player.getUniqueId())) {
@@ -55,7 +49,7 @@ public final class PaperStarterKitListener implements Listener {
 		String wandName = PaperClaimWandSupport.claimWandName(gameplayConfig);
 		if (!addedToInventory) {
 			if (!gameplayConfig.dropStarterKitWhenInventoryFull) {
-				player.sendMessage(text(SafeZoneText.starterKitInventoryFull(wandName), YELLOW));
+				PaperChat.send(player, PlayerMessages.starterKitInventoryFull(wandName));
 				return;
 			}
 			for (ItemStack leftover : leftovers.values()) {
@@ -65,12 +59,6 @@ public final class PaperStarterKitListener implements Listener {
 
 		claimStore.markStarterKitReceived(player.getUniqueId());
 		PaperTitleMessageHelper.showHint(player, SafeZoneText.STARTER_KIT_READY_TITLE, SafeZoneText.starterKitHoldSubtitle(wandName));
-		player.sendMessage(text(SafeZoneText.starterKitReady(wandName), GREEN));
-		if (!addedToInventory) {
-			player.sendMessage(text(SafeZoneText.starterKitDropped(), YELLOW));
-		}
-		player.sendMessage(text(SafeZoneText.starterKitStepOne(wandName), GRAY));
-		player.sendMessage(text(SafeZoneText.starterKitStepTwo(), GRAY));
+		PaperChat.send(player, PlayerMessages.starterKitReady(wandName, !addedToInventory));
 	}
-
 }

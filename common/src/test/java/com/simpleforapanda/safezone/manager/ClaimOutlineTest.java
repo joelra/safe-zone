@@ -50,6 +50,37 @@ class ClaimOutlineTest {
 	}
 
 	@Test
+	void markersStayPutWhileTheOtherCornerMoves() {
+		for (int direction : new int[] {1, -1}) {
+			Set<String> smaller = new HashSet<>(markers(0, direction * 40, 0, direction * 40, 4, 0, 0));
+			Set<String> larger = new HashSet<>(markers(0, direction * 41, 0, direction * 40, 4, 0, 0));
+			int before = smaller.size();
+			smaller.removeAll(larger);
+			// Only the edge that moved may change: 11 markers and its 2 corners.
+			assertTrue(smaller.size() <= 13, "direction " + direction + ": " + smaller.size() + " of " + before + " markers moved");
+			assertTrue(larger.contains(direction * 41 + "," + direction * 40 + "*"));
+		}
+	}
+
+	@Test
+	void refreshesBetweenPassesSendChangesOnly() {
+		Map<Integer, String> previous = new HashMap<>();
+		for (int i = 0; i < 100; i++) {
+			previous.put(i, "glass");
+		}
+		Map<Integer, String> desired = new HashMap<>(previous);
+		desired.put(8, "gold");
+		desired.remove(7);
+
+		List<Integer> restored = new ArrayList<>();
+		List<Integer> shown = new ArrayList<>();
+		ClaimOutline.sendUpdates(previous, desired, ClaimOutline.CHANGES_ONLY, position -> position, false, restored::add,
+			(position, state) -> shown.add(position));
+		assertEquals(List.of(7), restored);
+		assertEquals(List.of(8), shown);
+	}
+
+	@Test
 	void sendsOnlyChangesAndResendsEverythingWithinOneCycle() {
 		Map<Integer, String> previous = new HashMap<>();
 		for (int i = 0; i < 100; i++) {
@@ -62,7 +93,7 @@ class ClaimOutlineTest {
 
 		List<Integer> restored = new ArrayList<>();
 		Set<Integer> shown = new HashSet<>();
-		ClaimOutline.sendUpdates(previous, desired, 1, false, restored::add, (position, state) -> shown.add(position));
+		ClaimOutline.sendUpdates(previous, desired, 1, position -> position, false, restored::add, (position, state) -> shown.add(position));
 		assertEquals(List.of(7), restored);
 		assertTrue(shown.contains(8) && shown.contains(200));
 		assertTrue(shown.size() < 25, "sent " + shown.size());
@@ -71,7 +102,7 @@ class ClaimOutlineTest {
 		int sent = 0;
 		for (int pass = 0; pass < ClaimOutline.RESEND_PASSES; pass++) {
 			int before = cycle.size();
-			ClaimOutline.sendUpdates(desired, desired, pass, false, restored::add, (position, state) -> cycle.add(position));
+			ClaimOutline.sendUpdates(desired, desired, pass, position -> position, false, restored::add, (position, state) -> cycle.add(position));
 			sent += cycle.size() - before;
 		}
 		assertEquals(desired.keySet(), cycle);
@@ -82,7 +113,21 @@ class ClaimOutlineTest {
 	void resendAllSendsEveryMarker() {
 		Map<Integer, String> outline = Map.of(1, "glass", 2, "glass", 3, "gold");
 		Set<Integer> shown = new HashSet<>();
-		ClaimOutline.sendUpdates(outline, outline, 0, true, position -> { }, (position, state) -> shown.add(position));
+		ClaimOutline.sendUpdates(outline, outline, 0, position -> position, true, position -> { }, (position, state) -> shown.add(position));
 		assertEquals(outline.keySet(), shown);
+	}
+
+	@Test
+	void resendsAreSpreadEvenlyAlongBothAxes() {
+		int[] alongX = new int[ClaimOutline.RESEND_PASSES];
+		int[] alongZ = new int[ClaimOutline.RESEND_PASSES];
+		for (int block = -400; block < 400; block++) {
+			alongX[Math.floorMod(ClaimOutline.resendGroup(block, 7), ClaimOutline.RESEND_PASSES)]++;
+			alongZ[Math.floorMod(ClaimOutline.resendGroup(7, block), ClaimOutline.RESEND_PASSES)]++;
+		}
+		for (int pass = 0; pass < ClaimOutline.RESEND_PASSES; pass++) {
+			assertEquals(160, alongX[pass]);
+			assertEquals(160, alongZ[pass]);
+		}
 	}
 }

@@ -14,12 +14,12 @@ commands:
     description: Safe Zone Paper player claim command
     permission: safezone.command.claim
     aliases: [claims]
-    usage: /claim [help|status|here|info|list|trusted|trust|remove]
+    usage: /claim [help|status|here|info|list|trusted|trust|rename|setname|remove|show]
   sz:
     description: Safe Zone Paper admin command
     permission: safezone.command.admin
     aliases: [safezone]
-    usage: /sz [help|status|list|info|here|inspect|notifications|givewand|limits|transfer|trust|untrust|remove|delete|removeall|reload]
+    usage: /sz [help|status|list|info|here|tp|inspect|notifications|givewand|limits|transfer|trust|untrust|setname|remove|delete|removeall|reload]
 permissions:
   safezone.command.claim:
     description: Use Safe Zone player commands

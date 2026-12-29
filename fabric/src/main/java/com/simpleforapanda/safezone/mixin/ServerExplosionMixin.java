@@ -2,6 +2,7 @@ package com.simpleforapanda.safezone.mixin;
 
 import com.simpleforapanda.safezone.manager.ClaimEntityProtection;
 import com.simpleforapanda.safezone.manager.ClaimManager;
+import com.simpleforapanda.safezone.protection.ProtectionRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
@@ -32,7 +33,8 @@ public abstract class ServerExplosionMixin {
 			return;
 		}
 
-		explodedPositions.removeIf(pos -> ClaimManager.getInstance().getClaimAt(pos).isPresent());
+		explodedPositions.removeIf(pos -> ProtectionRules.stopsExplodedBlock(
+			ClaimManager.getInstance().getClaimAt(((ServerExplosion) (Object) this).level(), pos)));
 	}
 
 	@Inject(method = "createFire", at = @At("HEAD"))
@@ -41,7 +43,8 @@ public abstract class ServerExplosionMixin {
 			return;
 		}
 
-		explodedPositions.removeIf(pos -> ClaimManager.getInstance().getClaimAt(pos).isPresent());
+		explodedPositions.removeIf(pos -> ProtectionRules.stopsFire(
+			ClaimManager.getInstance().getClaimAt(((ServerExplosion) (Object) this).level(), pos)));
 	}
 
 	@Redirect(

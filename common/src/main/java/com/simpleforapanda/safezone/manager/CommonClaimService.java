@@ -465,6 +465,18 @@ public final class CommonClaimService {
 		save();
 	}
 
+	/** @param name the new name, or {@code null} to go back to the ID */
+	public synchronized boolean renameClaim(String claimId, String name) {
+		requireLoaded();
+		ClaimData claim = this.claimsById.get(claimId);
+		if (claim == null) {
+			return false;
+		}
+		claim.name = name;
+		save();
+		return true;
+	}
+
 	public synchronized boolean touchClaim(String claimId) {
 		ClaimData claim = this.claimsById.get(claimId);
 		if (claim == null) {

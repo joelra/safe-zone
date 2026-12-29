@@ -2,6 +2,7 @@ package com.simpleforapanda.safezone.paper.runtime;
 
 import com.simpleforapanda.safezone.paper.command.ClaimCommand;
 import com.simpleforapanda.safezone.paper.command.SafeZoneAdminCommand;
+import com.simpleforapanda.safezone.port.CommandRuntimePort;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
@@ -16,9 +17,9 @@ final class PaperCommandRegistrar {
 		this.plugin = Objects.requireNonNull(plugin, "plugin");
 	}
 
-	void register(PaperRuntime runtime) {
-		ClaimCommand claimCommand = new ClaimCommand(runtime);
-		SafeZoneAdminCommand adminCommand = new SafeZoneAdminCommand(runtime);
+	void register(PaperRuntime runtime, CommandRuntimePort commandRuntime) {
+		ClaimCommand claimCommand = new ClaimCommand(runtime, commandRuntime);
+		SafeZoneAdminCommand adminCommand = new SafeZoneAdminCommand(runtime, commandRuntime);
 		register("claim", claimCommand, claimCommand);
 		register("sz", adminCommand, adminCommand);
 	}

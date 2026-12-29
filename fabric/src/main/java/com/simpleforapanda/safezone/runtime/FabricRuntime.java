@@ -4,8 +4,9 @@ import com.simpleforapanda.safezone.data.GameplayConfig;
 import com.simpleforapanda.safezone.manager.ClaimExpiryRefreshResult;
 import com.simpleforapanda.safezone.manager.FabricPathLayout;
 import com.simpleforapanda.safezone.manager.PersistentStateHelper;
-import com.simpleforapanda.safezone.manager.PlayerMessageHelper;
 import com.simpleforapanda.safezone.manager.TitleMessageHelper;
+import com.simpleforapanda.safezone.text.FabricChat;
+import com.simpleforapanda.safezone.text.PlayerMessages;
 import com.simpleforapanda.safezone.text.SafeZoneText;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -61,7 +62,7 @@ public final class FabricRuntime {
 		this.services.claimVisualizationManager().clearPlayer(player);
 		ClaimExpiryRefreshResult expiryRefresh = this.services.claimManager().refreshOwnerClaimsOnLogin(player.getUUID());
 		if (expiryRefresh.hasExpiredClaims()) {
-			PlayerMessageHelper.sendWarning(player, SafeZoneText.claimExpiryRemovedNotice(expiryRefresh.expiredClaimIds().size()));
+			FabricChat.send(player, PlayerMessages.claimsExpired(expiryRefresh.expiredClaimIds().size()));
 		}
 		grantStarterKit(player);
 		this.services.notificationManager().deliverPendingNotifications(player);
@@ -72,6 +73,7 @@ public final class FabricRuntime {
 	}
 
 	public void onPlayerLeave(ServerPlayer player) {
+		this.services.adminInspectService().clearPlayer(player.getUUID());
 		this.services.claimWandHandler().clearPlayer(player.getUUID());
 		this.services.claimVisualizationManager().clearPlayer(player);
 	}
@@ -86,8 +88,7 @@ public final class FabricRuntime {
 		boolean addedToInventory = player.getInventory().add(claimWand);
 		if (!addedToInventory) {
 			if (!gameplayConfig.dropStarterKitWhenInventoryFull) {
-				PlayerMessageHelper.sendWarning(player,
-					SafeZoneText.starterKitInventoryFull(this.services.claimWandHandler().wandName()));
+				FabricChat.send(player, PlayerMessages.starterKitInventoryFull(this.services.claimWandHandler().wandName()));
 				return;
 			}
 			// 26.3 added a Prediction argument; server-granted items are SERVER_ONLY (as for advancement rewards).
@@ -101,12 +102,6 @@ public final class FabricRuntime {
 		this.services.claimManager().markStarterKitReceived(player.getUUID());
 		String wandName = this.services.claimWandHandler().wandName();
 		TitleMessageHelper.showHint(player, SafeZoneText.STARTER_KIT_READY_TITLE, SafeZoneText.starterKitHoldSubtitle(wandName));
-		PlayerMessageHelper.sendStatus(player, "READY", net.minecraft.ChatFormatting.GREEN,
-			SafeZoneText.starterKitReady(wandName));
-		if (!addedToInventory) {
-			PlayerMessageHelper.sendWarning(player, SafeZoneText.starterKitDropped());
-		}
-		PlayerMessageHelper.sendStep(player, SafeZoneText.starterKitStepOne(wandName));
-		PlayerMessageHelper.sendStep(player, SafeZoneText.starterKitStepTwo());
+		FabricChat.send(player, PlayerMessages.starterKitReady(wandName, !addedToInventory));
 	}
 }

@@ -1,7 +1,7 @@
 package com.simpleforapanda.safezone.mixin;
 
-import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.manager.ClaimManager;
+import com.simpleforapanda.safezone.protection.ProtectionRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.LevelAccessor;
@@ -13,8 +13,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.Optional;
-
 @Mixin(FlowingFluid.class)
 public abstract class FlowingFluidMixin {
 	@Inject(method = "spreadTo", at = @At("HEAD"), cancellable = true)
@@ -25,17 +23,9 @@ public abstract class FlowingFluidMixin {
 			return;
 		}
 
-		Optional<ClaimData> targetClaim = claimManager.getClaimAt(targetPos);
-		if (targetClaim.isEmpty()) {
-			return;
-		}
-
 		BlockPos sourcePos = targetPos.relative(direction.getOpposite());
-		Optional<ClaimData> sourceClaim = claimManager.getClaimAt(sourcePos);
-		if (sourceClaim.isPresent() && sourceClaim.get().claimId.equals(targetClaim.get().claimId)) {
-			return;
+		if (ProtectionRules.stopsFluid(claimManager.getClaimAt(level, sourcePos), claimManager.getClaimAt(level, targetPos))) {
+			ci.cancel();
 		}
-
-		ci.cancel();
 	}
 }

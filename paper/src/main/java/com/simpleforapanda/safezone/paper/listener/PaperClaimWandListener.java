@@ -6,11 +6,17 @@ import com.simpleforapanda.safezone.data.GameplayConfig;
 import com.simpleforapanda.safezone.data.PermissionResult;
 import com.simpleforapanda.safezone.data.SafeZoneConfig;
 import com.simpleforapanda.safezone.manager.ClaimCreationResult;
-import com.simpleforapanda.safezone.manager.ClaimValidationFailure;
 import com.simpleforapanda.safezone.paper.runtime.PaperClaimStore;
 import com.simpleforapanda.safezone.paper.runtime.PaperRuntime;
+import com.simpleforapanda.safezone.paper.text.PaperChat;
+import com.simpleforapanda.safezone.text.ChatLine;
+import com.simpleforapanda.safezone.text.PlayerMessages;
+import com.simpleforapanda.safezone.text.RefusalLimiter;
 import com.simpleforapanda.safezone.text.SafeZoneText;
 import org.bukkit.Bukkit;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -22,26 +28,28 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
-import static net.kyori.adventure.text.Component.text;
-import static net.kyori.adventure.text.format.NamedTextColor.AQUA;
-import static net.kyori.adventure.text.format.NamedTextColor.GRAY;
-import static net.kyori.adventure.text.format.NamedTextColor.GREEN;
-import static net.kyori.adventure.text.format.NamedTextColor.RED;
 
 public final class PaperClaimWandListener implements Listener {
 	private final PaperRuntime runtime;
 	private final PaperClaimWandState wandState;
+	private final Map<UUID, Integer> lastBlockClickTicks = new HashMap<>();
+	private final RefusalLimiter refusals = new RefusalLimiter();
 
 	public PaperClaimWandListener(PaperRuntime runtime, PaperClaimWandState wandState) {
 		this.runtime = runtime;
 		this.wandState = wandState;
 	}
 
-	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+	// Clicks beyond vanilla reach arrive as RIGHT_CLICK_AIR, which counts as cancelled from the start
+	// because there is no block to use. ignoreCancelled would therefore drop every long-range click.
+	@EventHandler(priority = EventPriority.HIGHEST)
 	public void onPlayerInteract(PlayerInteractEvent event) {
-		if (event.getHand() != EquipmentSlot.HAND) {
+		if (event.getHand() != EquipmentSlot.HAND || isDeniedByAnotherListener(event)) {
 			return;
 		}
 
@@ -81,7 +89,12 @@ public final class PaperClaimWandListener implements Listener {
 			if (clickedBlock == null) {
 				return;
 			}
+			this.lastBlockClickTicks.put(player.getUniqueId(), Bukkit.getCurrentTick());
 		} else if (action == Action.RIGHT_CLICK_AIR) {
+			if (followsBlockClick(player)) {
+				event.setUseItemInHand(Event.Result.DENY);
+				return;
+			}
 			clickedBlock = player.getTargetBlockExact(config.gameplay.effectiveWandSelectionRange());
 			if (clickedBlock == null) {
 				// Genuinely looking at nothing — suppress vanilla hoe but take no claim action.
@@ -99,39 +112,33 @@ public final class PaperClaimWandListener implements Listener {
 
 		PaperClaimStore claimStore = this.runtime.services().claimStore();
 		if (!claimStore.isClaimWorld(clickedBlock.getWorld())) {
-			player.sendMessage(text("Claims can only be created in the main Overworld.", RED));
+			refuse(player, PlayerMessages.wandOverworldOnly());
 			return;
 		}
 
 		if (player.isSneaking()) {
 			if (clearPendingResize(player)) {
+				playFeedback(clickedBlock, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.55F, 0.8F);
 				return;
 			}
 			if (tryHandleRemoval(player, clickedBlock, claimStore, config.gameplay)) {
 				return;
 			}
 			if (clearPendingSelection(player)) {
+				playFeedback(clickedBlock, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.55F, 0.8F);
 				return;
 			}
+		}
+
+		if (claimStore.getPermission(player, clickedBlock.getLocation()) == PermissionResult.DENIED) {
+			refuse(player, PlayerMessages.wandForeignClaim());
+			return;
 		}
 
 		Optional<ClaimData> clickedClaim = claimStore.getClaimAt(clickedBlock.getLocation());
-		if (clickedClaim.isPresent()) {
-			PermissionResult access = claimStore.getPermission(clickedClaim.get(), player.getUniqueId(), player.hasPermission("safezone.command.admin"));
-			if (access == PermissionResult.DENIED) {
-				player.sendMessage(text("You can only use the claim wand in unclaimed land or inside claims you can access.", RED));
-				return;
-			}
-		}
-
-		ClaimCoordinates clickedCorner = toClaimCoordinates(clickedBlock);
+		ClaimCoordinates clickedCorner = PaperClaimStore.coordinates(clickedBlock.getLocation());
 		PaperClaimWandState.ResizeState resizeState = this.wandState.getResizeState(player.getUniqueId()).orElse(null);
 		if (resizeState != null) {
-			if (!resizeState.worldId().equals(clickedBlock.getWorld().getUID())) {
-				player.sendMessage(text("Finish resizing in the same world where you started.", RED));
-				return;
-			}
-
 			ClaimCreationResult result = claimStore.resizeClaim(
 				clickedBlock.getWorld(),
 				player.getUniqueId(),
@@ -139,15 +146,16 @@ public final class PaperClaimWandListener implements Listener {
 				resizeState.fixedCorner(),
 				clickedCorner);
 			if (!result.created()) {
-				player.sendMessage(text(validationFailureMessage(result.failure(), result.conflictingClaim(), config, claimStore, player), RED));
+				sendCannotClaim(player, result, config.gameplay);
 				return;
 			}
 
 			this.wandState.clearPendingResize(player.getUniqueId());
 			this.wandState.clearPendingRemoval(player.getUniqueId());
 			this.wandState.storePendingConfirmation(player.getUniqueId(), result.claim());
-			player.sendMessage(text("Updated claim " + formatClaimSummary(result.claim()) + ".", GREEN));
-			player.sendMessage(text("Use /claim here to inspect the new bounds.", AQUA));
+			spawnCornerParticles(clickedBlock, false);
+			playFeedback(clickedBlock, Sound.ENTITY_PLAYER_LEVELUP, 0.75F, 1.0F);
+			PaperChat.send(player, PlayerMessages.resized(result.claim()));
 			return;
 		}
 
@@ -156,9 +164,9 @@ public final class PaperClaimWandListener implements Listener {
 			this.wandState.setResizeState(player.getUniqueId(), clickedBlock.getWorld().getUID(), clickedClaim.get().claimId, oppositeCorner);
 			this.wandState.clearPendingSelection(player.getUniqueId());
 			this.wandState.clearPendingRemoval(player.getUniqueId());
+			playFeedback(clickedBlock, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.7F, 1.05F);
 			PaperTitleMessageHelper.showHint(player, SafeZoneText.RESIZE_READY_TITLE, SafeZoneText.RESIZE_READY_SUBTITLE);
-			player.sendMessage(text("Picked up " + formatClaimSummary(clickedClaim.get()) + " for resizing.", AQUA));
-			player.sendMessage(text("Right-click the new corner with your claim wand.", GRAY));
+			PaperChat.send(player, PlayerMessages.resizePickedUp(clickedClaim.get(), PaperClaimWandSupport.claimWandName(config.gameplay)));
 			return;
 		}
 
@@ -166,14 +174,10 @@ public final class PaperClaimWandListener implements Listener {
 		if (firstSelection == null) {
 			this.wandState.setFirstCorner(player.getUniqueId(), clickedBlock.getWorld().getUID(), clickedCorner);
 			this.wandState.clearPendingRemoval(player.getUniqueId());
+			spawnCornerParticles(clickedBlock, true);
+			playFeedback(clickedBlock, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8F, 1.2F);
 			PaperTitleMessageHelper.showHint(player, SafeZoneText.CORNER_SAVED_TITLE, SafeZoneText.CORNER_SAVED_SUBTITLE);
-			player.sendMessage(text("Saved corner 1 at " + formatCorner(clickedCorner) + ".", GREEN));
-			player.sendMessage(text("Right-click the opposite corner with your claim wand.", GRAY));
-			return;
-		}
-
-		if (!firstSelection.worldId().equals(clickedBlock.getWorld().getUID())) {
-			player.sendMessage(text("Finish your claim in the same world where you saved corner 1.", RED));
+			PaperChat.send(player, PlayerMessages.cornerSaved(PaperClaimWandSupport.claimWandName(config.gameplay)));
 			return;
 		}
 
@@ -184,48 +188,65 @@ public final class PaperClaimWandListener implements Listener {
 			firstSelection.corner(),
 			clickedCorner);
 		if (!result.created()) {
-			player.sendMessage(text(validationFailureMessage(result.failure(), result.conflictingClaim(), config, claimStore, player), RED));
+			sendCannotClaim(player, result, config.gameplay);
 			return;
 		}
 
 		this.wandState.clearPendingSelection(player.getUniqueId());
 		this.wandState.clearPendingRemoval(player.getUniqueId());
 		this.wandState.storePendingConfirmation(player.getUniqueId(), result.claim());
-		player.sendMessage(text("Created claim " + formatClaimSummary(result.claim()) + ".", GREEN));
-		player.sendMessage(text("Use /claim trust to manage build access for this claim.", AQUA));
+		spawnCornerParticles(clickedBlock, false);
+		playFeedback(clickedBlock, Sound.ENTITY_PLAYER_LEVELUP, 0.75F, 1.0F);
+		PaperChat.send(player, PlayerMessages.claimed(result.claim(), PaperClaimWandSupport.claimWandName(config.gameplay)));
 	}
 
 	@EventHandler
 	public void onPlayerQuit(PlayerQuitEvent event) {
 		this.wandState.clearPlayer(event.getPlayer().getUniqueId());
+		this.refusals.forget(event.getPlayer().getUniqueId());
+		this.lastBlockClickTicks.remove(event.getPlayer().getUniqueId());
+	}
+
+	private static boolean isDeniedByAnotherListener(PlayerInteractEvent event) {
+		return event.getAction() == Action.RIGHT_CLICK_AIR
+			? event.useItemInHand() == Event.Result.DENY
+			: event.useInteractedBlock() == Event.Result.DENY;
+	}
+
+	/** One click on a block near the edge of vanilla reach can also arrive as a click in the air. */
+	private boolean followsBlockClick(Player player) {
+		Integer lastBlockClick = this.lastBlockClickTicks.get(player.getUniqueId());
+		return lastBlockClick != null && Bukkit.getCurrentTick() - lastBlockClick <= 1;
 	}
 
 	private boolean tryHandleRemoval(Player player, Block clickedBlock, PaperClaimStore claimStore, GameplayConfig gameplayConfig) {
-		Optional<ClaimData> clickedClaim = claimStore.getClaimAt(clickedBlock.getLocation());
-		if (clickedClaim.isEmpty() || !clickedClaim.get().owns(player.getUniqueId())) {
+		// A long-range click can land outside the claim the player is standing in, so try that one too.
+		Optional<ClaimData> ownClaim = claimStore.getClaimAt(clickedBlock.getLocation()).filter(found -> found.owns(player.getUniqueId()))
+			.or(() -> claimStore.getClaimAt(player.getLocation()).filter(found -> found.owns(player.getUniqueId())));
+		if (ownClaim.isEmpty()) {
 			return false;
 		}
 
-		ClaimData claim = clickedClaim.get();
+		ClaimData claim = ownClaim.get();
 		long now = System.currentTimeMillis();
 		if (this.wandState.isPendingRemoval(player.getUniqueId(), claim.claimId)) {
 			this.wandState.clearPendingRemoval(player.getUniqueId());
 			this.wandState.clearPendingSelection(player.getUniqueId());
 			this.wandState.clearPendingResize(player.getUniqueId());
 			if (!claimStore.removeClaim(claim.claimId)) {
-				player.sendMessage(text("That claim was already removed.", RED));
+				PaperChat.send(player, PlayerMessages.claimGone());
 				return true;
 			}
-			player.sendMessage(text("Removed " + formatClaimSummary(claim) + ".", RED));
+			spawnParticles(clickedBlock, Particle.POOF, 12);
+			playFeedback(clickedBlock, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9F, 0.65F);
+			PaperChat.send(player, PlayerMessages.removed(claim));
 			return true;
 		}
 
 		this.wandState.setPendingRemoval(player.getUniqueId(), claim.claimId, now + gameplayConfig.wandRemoveConfirmWindowMillis());
+		playFeedback(clickedBlock, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.65F, 0.5F);
 		PaperTitleMessageHelper.showHint(player, SafeZoneText.REMOVE_AREA_TITLE, SafeZoneText.REMOVE_AREA_SUBTITLE);
-		player.sendMessage(text("Remove " + formatClaimSummary(claim) + "?", RED));
-		player.sendMessage(text(
-			"Hold Shift and right-click the same safe zone again within " + gameplayConfig.wandRemoveConfirmSeconds + " seconds to confirm.",
-			GRAY));
+		PaperChat.send(player, PlayerMessages.removePrompt(claim, gameplayConfig.wandRemoveConfirmSeconds));
 		return true;
 	}
 
@@ -235,8 +256,7 @@ public final class PaperClaimWandListener implements Listener {
 		}
 
 		this.wandState.clearPendingRemoval(player.getUniqueId());
-		player.sendMessage(text("Claim action cancelled.", RED));
-		player.sendMessage(text("Right-click the first corner again to start over.", GRAY));
+		PaperChat.send(player, PlayerMessages.selectionCancelled());
 		return true;
 	}
 
@@ -246,40 +266,31 @@ public final class PaperClaimWandListener implements Listener {
 		}
 
 		this.wandState.clearPendingRemoval(player.getUniqueId());
-		player.sendMessage(text("Resize cancelled.", RED));
-		player.sendMessage(text("Right-click a claim corner again if you want to resize it.", GRAY));
+		PaperChat.send(player, PlayerMessages.resizeCancelled());
 		return true;
 	}
 
-	private String validationFailureMessage(
-		ClaimValidationFailure failure,
-		ClaimData conflictingClaim,
-		SafeZoneConfig config,
-		PaperClaimStore claimStore,
-		Player player
-	) {
-		return switch (failure) {
-			case DIMENSION_NOT_ALLOWED -> "Claims can only be created in the Overworld.";
-			case CLAIM_LIMIT_REACHED -> "You have reached your claim limit of "
-				+ claimStore.getMaxClaims(player.getUniqueId(), config.gameplay.defaultMaxClaims) + ".";
-			case CLAIM_TOO_LARGE -> "Claims can be at most "
-				+ config.gameplay.maxClaimWidth + "x" + config.gameplay.maxClaimDepth + ".";
-			case TOO_CLOSE_TO_EXISTING_CLAIM -> conflictingClaim == null
-				? "That area is too close to another claim."
-				: "That area is too close to " + conflictingClaim.ownerName + "'s claim " + conflictingClaim.claimId + ".";
-		};
+	private void sendCannotClaim(Player player, ClaimCreationResult result, GameplayConfig gameplayConfig) {
+		int maxClaims = this.runtime.services().claimStore().service().getMaxClaims(player.getUniqueId());
+		refuse(player, PlayerMessages.cannotClaim(result.failure(), result.conflictingClaim(), gameplayConfig, maxClaims));
 	}
 
-	private static ClaimCoordinates toClaimCoordinates(Block clickedBlock) {
-		return new ClaimCoordinates(clickedBlock.getX(), clickedBlock.getY(), clickedBlock.getZ());
+	private void refuse(Player player, ChatLine message) {
+		if (this.refusals.shouldSend(player.getUniqueId(), message)) {
+			PaperChat.send(player, message);
+		}
 	}
 
-	private static String formatCorner(ClaimCoordinates corner) {
-		return corner.x() + ", " + corner.z();
+	private static void spawnCornerParticles(Block block, boolean firstCorner) {
+		spawnParticles(block, firstCorner ? Particle.HAPPY_VILLAGER : Particle.ENCHANT, firstCorner ? 10 : 16);
 	}
 
-	private static String formatClaimSummary(ClaimData claim) {
-		return claim.claimId + " (" + claim.getWidth() + "x" + claim.getDepth() + ")";
+	private static void spawnParticles(Block block, Particle particle, int count) {
+		block.getWorld().spawnParticle(particle, block.getLocation().add(0.5D, 1.0D, 0.5D), count, 0.45D, 0.35D, 0.45D, 0.02D);
+	}
+
+	private static void playFeedback(Block block, Sound sound, float volume, float pitch) {
+		block.getWorld().playSound(block.getLocation().add(0.5D, 0.5D, 0.5D), sound, SoundCategory.PLAYERS, volume, pitch);
 	}
 
 	private boolean hasPendingState(Player player) {
@@ -287,17 +298,7 @@ public final class PaperClaimWandListener implements Listener {
 	}
 
 	private void tryOpenTrustMenu(Player player, Block clickedBlock, PaperClaimStore claimStore) {
-		Optional<ClaimData> clickedClaim = claimStore.getClaimAt(clickedBlock.getLocation());
-		if (clickedClaim.isEmpty()) {
-			return;
-		}
-
-		PermissionResult permission = claimStore.getPermission(clickedClaim.get(), player.getUniqueId(), player.hasPermission("safezone.command.admin"));
-		if (!clickedClaim.get().owns(player.getUniqueId()) && permission != PermissionResult.ADMIN_BYPASS) {
-			player.sendMessage(text("Only the owner or an admin can change build access here.", RED));
-			return;
-		}
-
-		this.runtime.services().trustMenuService().open(player, clickedClaim.get().claimId);
+		claimStore.getClaimAt(clickedBlock.getLocation())
+			.ifPresent(claim -> this.runtime.services().trustMenuService().open(player, claim.claimId));
 	}
 }

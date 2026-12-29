@@ -3,6 +3,8 @@ package com.simpleforapanda.safezone.paper.listener;
 import com.simpleforapanda.safezone.data.ClaimCoordinates;
 import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.data.GameplayConfig;
+import com.simpleforapanda.safezone.paper.text.PaperChat;
+import com.simpleforapanda.safezone.text.PlayerMessages;
 import org.bukkit.entity.Player;
 
 import java.util.Map;
@@ -10,8 +12,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static net.kyori.adventure.text.Component.text;
-import static net.kyori.adventure.text.format.NamedTextColor.GRAY;
 
 public final class PaperClaimWandState {
 	private final Map<UUID, PendingSelection> firstCorners = new ConcurrentHashMap<>();
@@ -68,10 +68,15 @@ public final class PaperClaimWandState {
 		return true;
 	}
 
+	/** Whether the player is choosing the second corner of a new claim or a new corner for a resize. */
+	public boolean isChoosingCorner(UUID playerId) {
+		return this.firstCorners.containsKey(playerId) || this.resizeStates.containsKey(playerId);
+	}
+
+	/** Whether the player is in the middle of selecting, resizing, or confirming a removal. */
 	public boolean hasPendingState(UUID playerId) {
-		return this.firstCorners.containsKey(playerId)
-			|| this.pendingRemovals.containsKey(playerId)
-			|| this.resizeStates.containsKey(playerId);
+		PendingRemoval removal = this.pendingRemovals.get(playerId);
+		return isChoosingCorner(playerId) || removal != null && System.currentTimeMillis() <= removal.expiresAt();
 	}
 
 	public void storePendingConfirmation(UUID playerId, ClaimData claim) {
@@ -98,9 +103,7 @@ public final class PaperClaimWandState {
 			return false;
 		}
 
-		player.sendMessage(text(
-			"Claim action cancelled because you put the " + PaperClaimWandSupport.claimWandName(gameplayConfig) + " away.",
-			GRAY));
+		PaperChat.send(player, PlayerMessages.wandPutAway(PaperClaimWandSupport.claimWandName(gameplayConfig)));
 		return true;
 	}
 

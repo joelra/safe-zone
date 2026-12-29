@@ -1,6 +1,9 @@
 package com.simpleforapanda.safezone.manager;
 
+import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.data.PermissionResult;
+import com.simpleforapanda.safezone.protection.ProtectionRules.Subject;
+import com.simpleforapanda.safezone.protection.ProtectionRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
@@ -9,80 +12,47 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
-import net.minecraft.world.level.Explosion;
+
+import java.util.Optional;
 
 public final class ClaimEntityProtection {
 	private ClaimEntityProtection() {
 	}
 
 	public static boolean shouldBlockExplosionDamage(Entity entity, DamageSource damageSource) {
-		if (!damageSource.is(DamageTypeTags.IS_EXPLOSION)) {
-			return false;
-		}
-
-		if (entity instanceof ServerPlayer player) {
-			return hasTrustedClaimAccess(player);
-		}
-
-		return isProtectedByClaim(entity);
+		return damageSource.is(DamageTypeTags.IS_EXPLOSION) && shouldIgnoreExplosion(entity);
 	}
 
-	public static boolean shouldIgnoreExplosion(Entity entity, Explosion explosion) {
-		return isProtectedByClaim(entity);
+	public static boolean shouldIgnoreExplosion(Entity entity) {
+		return ClaimManager.getInstance().isLoaded() && ProtectionRules.stopsExplosionDamage(subject(entity), claim(entity), permission(entity));
 	}
 
 	public static boolean shouldBlockExplosionMovement(Entity entity) {
-		if (entity instanceof ServerPlayer player) {
-			return hasTrustedClaimAccess(player);
-		}
-
-		return isProtectedByClaim(entity)
-			&& (entity instanceof BlockAttachedEntity || entity instanceof VehicleEntity || entity instanceof ArmorStand);
+		return ClaimManager.getInstance().isLoaded() && ProtectionRules.stopsExplosionKnockback(subject(entity), claim(entity), permission(entity));
 	}
 
-	/**
-	 * Wind charges are a movement mechanic and by default keep their knockback
-	 * everywhere. If a server admin sets {@code windChargeKnockbackInClaims=false},
-	 * wind-charge knockback is suppressed for any player standing inside a claim
-	 * (regardless of trust); the wilderness is never affected.
-	 */
 	public static boolean shouldBlockWindChargeMovement(Entity entity) {
 		ClaimManager claimManager = ClaimManager.getInstance();
-		if (!claimManager.isLoaded() || claimManager.getGameplayConfig().windChargeKnockbackInClaims) {
-			return false;
-		}
-
-		return entity instanceof ServerPlayer && isProtectedByClaim(entity);
+		return claimManager.isLoaded() && ProtectionRules.stopsWindCharge(subject(entity), claim(entity),
+			claimManager.getGameplayConfig().windChargeKnockbackInClaims);
 	}
 
-	private static BlockPos getProtectionPos(Entity entity) {
-		if (entity instanceof BlockAttachedEntity attachedEntity) {
-			return attachedEntity.getPos();
+	private static Subject subject(Entity entity) {
+		if (entity instanceof ServerPlayer) {
+			return Subject.PLAYER;
 		}
-
-		return entity.blockPosition();
+		return entity instanceof BlockAttachedEntity || entity instanceof VehicleEntity || entity instanceof ArmorStand
+			? Subject.DECORATION : Subject.OTHER;
 	}
 
-	private static boolean isProtectedByClaim(Entity entity) {
-		ClaimManager claimManager = ClaimManager.getInstance();
-		return claimManager.isLoaded() && claimManager.getClaimAt(getProtectionPos(entity)).isPresent();
+	private static Optional<ClaimData> claim(Entity entity) {
+		BlockPos pos = entity instanceof BlockAttachedEntity attached ? attached.getPos() : entity.blockPosition();
+		return ClaimManager.getInstance().getClaimAt(entity.level(), pos);
 	}
 
-	private static boolean hasTrustedClaimAccess(ServerPlayer player) {
-		ClaimManager claimManager = ClaimManager.getInstance();
-		if (!claimManager.isLoaded()) {
-			return false;
-		}
-
-		BlockPos pos = player.blockPosition();
-		// Only protect players who are actually standing inside a claim. In unclaimed
-		// wilderness canBuild() returns OWNER (not DENIED), which previously suppressed
-		// explosion knockback everywhere outside claims — breaking wind-charge movement
-		// in the open and in claims the player has access to (issues #5 and #6).
-		if (claimManager.getClaimAt(pos).isEmpty()) {
-			return false;
-		}
-
-		return claimManager.canBuild(player, pos) != PermissionResult.DENIED;
+	private static PermissionResult permission(Entity entity) {
+		return entity instanceof ServerPlayer player
+			? ClaimManager.getInstance().canBuild(player, player.blockPosition())
+			: PermissionResult.DENIED;
 	}
 }

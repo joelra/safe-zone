@@ -1,0 +1,7 @@
+name: SafeZoneProtectionTest
+main: com.simpleforapanda.safezone.paper.gametest.ProtectionTestPlugin
+version: "1"
+api-version: '${apiVersion}'
+description: In-game protection tests for Safe Zone. Never shipped in release jars.
+depend:
+  - SafeZone

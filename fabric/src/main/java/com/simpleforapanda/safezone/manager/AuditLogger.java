@@ -1,7 +1,6 @@
 package com.simpleforapanda.safezone.manager;
 
 import com.simpleforapanda.safezone.SafeZone;
-import com.simpleforapanda.safezone.data.OpsSettings;
 import net.minecraft.server.MinecraftServer;
 
 public final class AuditLogger {
@@ -39,6 +38,11 @@ public final class AuditLogger {
 
 	public synchronized void logPlayerAction(String playerName, String action, String claimId, String details) {
 		requireService().logPlayerAction(playerName, action, claimId, details);
+	}
+
+	/** Replaced on every reload, so do not keep a reference. */
+	public synchronized CommonAuditService service() {
+		return requireService();
 	}
 
 	private CommonAuditService requireService() {

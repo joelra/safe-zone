@@ -72,7 +72,9 @@ Fabric servers additionally need **Fabric Loader** and **Fabric API**.
 | `/claim trusted [page]` | List claims where you are trusted |
 | `/claim here` | Show the claim at your position |
 | `/claim info [claimId]` | Show details for an accessible claim |
-| `/claim trust [claimId]` | Open the trust menu for one of your claims |
+| `/claim trust [claimId]` | Open the trust menu for one of your claims, or the one you are standing in |
+| `/claim rename <name>` | Name your claim that you are standing in (up to 32 characters); use `clear` to remove the name |
+| `/claim setname <claimId> <name>` | Name any of your claims by its ID; use `clear` to remove the name |
 | `/claim remove <claimId>` | Remove one of your claims after confirmation |
 | `/claim show` | Toggle always-on display of your claim boundaries |
 
@@ -91,18 +93,19 @@ Fabric servers additionally need **Fabric Loader** and **Fabric API**.
 | `/sz list owner <player> [page]` | List claims owned by one player |
 | `/sz list trusted <player> [page]` | List claims that trust one player |
 | `/sz info [claimId]` | Show claim details |
-| `/sz here` | Show the claim at your position (**Paper only**; on Fabric use `/sz info`) |
+| `/sz here` | Show the claim at your position |
 | `/sz remove <claimId>` | Remove one claim |
-| `/sz removeall <player> confirm` | Remove every claim owned by a player |
+| `/sz removeall <player> confirm` | Remove every claim owned by a player; without `confirm` it only shows how many |
 | `/sz transfer <claimId> <player>` | Transfer ownership |
 | `/sz trust <claimId> <player>` | Grant build access |
 | `/sz untrust <claimId> <player>` | Remove build access |
+| `/sz setname <claimId> <name>` | Change or `clear` any claim's name |
 | `/sz tp <claimId>` | Teleport to a claim |
 | `/sz notifications [purge [confirm]]` | Review or purge queued offline admin notices |
 | `/sz inspect [claimId]` | Inspect claims in-world or by ID |
 | `/sz reload` | Reload config and data |
 | `/sz givewand [player]` | Give a claim wand |
-| `/sz limits <player> [maxClaims\|clear]` | Manage claim limit overrides |
+| `/sz limits <player> [maxClaims\|clear]` | Show, set, or clear a player's claim limit |
 
 ## Configuration and data
 
@@ -148,13 +151,14 @@ Safe Zone stores gameplay and ops settings together in one pretty-printed `confi
 Safe Zone currently protects:
 
 - Block breaking and block placement attempts
-- Bucket placement and use targets
+- Filling and emptying buckets
 - Fluid spread into protected claims from outside or a different claim
-- General block use inside claims
-- Minecart interaction in claims
-- Fire spread into claims
+- General block use inside claims, such as chests and levers
+- Riding or opening minecarts, boats, and mounts in claims
+- Fire spreading in claims, including fires started by lava
 - Explosion block damage and explosion-created fire in claims
 - Paintings, item frames, minecarts, boats, and armor stands from explosion damage or movement
+- Mobs, including animals, from explosion damage in claims
 - Trusted, owner, and admin-bypass players from explosion damage and knockback inside claims — **wind charges are exempt** so movement works everywhere (configurable via `windChargeKnockbackInClaims`)
 - Claim-wand interactions without hoe tilling or durability use
 - **Paper only:** Axiom editing restricted to owned/trusted claims (requires AxiomPaperPlugin and `safezone.axiom`)

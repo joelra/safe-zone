@@ -4,8 +4,9 @@ import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.data.PermissionResult;
 import com.simpleforapanda.safezone.paper.runtime.PaperClaimStore;
 import com.simpleforapanda.safezone.paper.runtime.PaperRuntime;
+import com.simpleforapanda.safezone.protection.ProtectionRules.Subject;
+import com.simpleforapanda.safezone.protection.ProtectionRules;
 import com.simpleforapanda.safezone.protection.RideableEntityClassifier;
-import org.bukkit.Location;
 import org.bukkit.entity.AbstractWindCharge;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Boat;
@@ -24,12 +25,11 @@ import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.tag.DamageTypeTags;
 
 import java.util.Optional;
 
 public final class PaperEntityProtectionListener implements Listener {
-	private static final String ADMIN_PERMISSION = "safezone.command.admin";
-
 	private final PaperRuntime runtime;
 	private final RideableEntityClassifier<Entity> rideableEntityClassifier;
 
@@ -44,7 +44,8 @@ public final class PaperEntityProtectionListener implements Listener {
 			return;
 		}
 
-		if (shouldBlockExplosionDamage(event.getEntity())) {
+		Entity entity = event.getEntity();
+		if (ProtectionRules.stopsExplosionDamage(subject(entity), claimAt(entity), permission(entity))) {
 			event.setCancelled(true);
 		}
 	}
@@ -62,21 +63,16 @@ public final class PaperEntityProtectionListener implements Listener {
 			return;
 		}
 
-		// Wind charges (and Breeze wind bursts) are a movement mechanic, not block
-		// griefing — by default their knockback is never suppressed (issues #5 and #6).
-		// Admins can set windChargeKnockbackInClaims=false to suppress it for any
-		// player standing inside a claim; the wilderness is never affected.
-		if (event instanceof EntityKnockbackByEntityEvent byEntity
-			&& byEntity.getSourceEntity() instanceof AbstractWindCharge) {
-			if (!this.runtime.services().configService().current().gameplay.windChargeKnockbackInClaims
-				&& event.getEntity() instanceof Player player
-				&& claimStore().getClaimAt(player.getLocation()).isPresent()) {
+		Entity entity = event.getEntity();
+		if (event instanceof EntityKnockbackByEntityEvent byEntity && byEntity.getSourceEntity() instanceof AbstractWindCharge) {
+			boolean allowedInClaims = this.runtime.services().configService().current().gameplay.windChargeKnockbackInClaims;
+			if (ProtectionRules.stopsWindCharge(subject(entity), claimAt(entity), allowedInClaims)) {
 				event.setCancelled(true);
 			}
 			return;
 		}
 
-		if (shouldBlockExplosionKnockback(event.getEntity())) {
+		if (ProtectionRules.stopsExplosionKnockback(subject(entity), claimAt(entity), permission(entity))) {
 			event.setCancelled(true);
 		}
 	}
@@ -87,7 +83,8 @@ public final class PaperEntityProtectionListener implements Listener {
 			return;
 		}
 
-		if (isProtectedDecorativeEntity(event.getEntity())) {
+		Entity entity = event.getEntity();
+		if (ProtectionRules.stopsExplosionDamage(subject(entity), claimAt(entity), permission(entity))) {
 			event.setCancelled(true);
 		}
 	}
@@ -102,50 +99,20 @@ public final class PaperEntityProtectionListener implements Listener {
 		handleRideableInteraction(event.getPlayer(), event.getRightClicked(), event.getHand(), event);
 	}
 
-	private boolean shouldBlockExplosionDamage(Entity entity) {
-		if (entity instanceof Player player) {
-			return hasClaimAccess(player, player.getLocation());
+	private static Subject subject(Entity entity) {
+		if (entity instanceof Player) {
+			return Subject.PLAYER;
 		}
-
-		return isProtectedDecorativeEntity(entity);
+		return entity instanceof Hanging || entity instanceof ArmorStand || entity instanceof Boat || entity instanceof Minecart
+			? Subject.DECORATION : Subject.OTHER;
 	}
 
-	private boolean shouldBlockExplosionKnockback(Entity entity) {
-		if (entity instanceof Player player) {
-			return hasClaimAccess(player, player.getLocation());
-		}
-
-		return isProtectedDecorativeEntity(entity);
+	private Optional<ClaimData> claimAt(Entity entity) {
+		return claimStore().getClaimAt(entity.getLocation());
 	}
 
-	private boolean isProtectedDecorativeEntity(Entity entity) {
-		if (!(entity instanceof Hanging || entity instanceof ArmorStand || entity instanceof Boat || entity instanceof Minecart)) {
-			return false;
-		}
-
-		return claimStore().getClaimAt(entity.getLocation()).isPresent();
-	}
-
-	private boolean hasClaimAccess(Player player, Location location) {
-		Optional<ClaimData> claim = claimStore().getClaimAt(location);
-		if (claim.isEmpty()) {
-			return false;
-		}
-
-		PermissionResult permission = claimStore().getPermission(
-			claim.get(),
-			player.getUniqueId(),
-			player.hasPermission(ADMIN_PERMISSION));
-		return permission != PermissionResult.DENIED;
-	}
-
-	private boolean isDenied(Player player, Location location) {
-		Optional<ClaimData> claim = claimStore().getClaimAt(location);
-		if (claim.isEmpty()) {
-			return false;
-		}
-
-		return claimStore().getPermission(claim.get(), player.getUniqueId(), player.hasPermission(ADMIN_PERMISSION)) == PermissionResult.DENIED;
+	private PermissionResult permission(Entity entity) {
+		return entity instanceof Player player ? claimStore().getPermission(player, player.getLocation()) : PermissionResult.DENIED;
 	}
 
 	private PaperClaimStore claimStore() {
@@ -159,7 +126,7 @@ public final class PaperEntityProtectionListener implements Listener {
 		if (!this.rideableEntityClassifier.isRideable(clicked)) {
 			return;
 		}
-		if (!isDenied(player, clicked.getLocation())) {
+		if (claimStore().getPermission(player, clicked.getLocation()) != PermissionResult.DENIED) {
 			return;
 		}
 
@@ -167,10 +134,8 @@ public final class PaperEntityProtectionListener implements Listener {
 		PaperProtectionListener.sendBlockedMessage(player);
 	}
 
+	/** The event's cause is not enough: explosions without a source entity are reported as CUSTOM. */
 	private static boolean isExplosionDamage(EntityDamageEvent event) {
-		return switch (event.getCause()) {
-			case BLOCK_EXPLOSION, ENTITY_EXPLOSION -> true;
-			default -> false;
-		};
+		return DamageTypeTags.IS_EXPLOSION.isTagged(event.getDamageSource().getDamageType());
 	}
 }
