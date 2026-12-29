@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.0 (unreleased)
+## 1.7.0 — 2026-12-28
 
 Minecraft 26.4 support on Fabric and Paper, and a fix for config edits being lost on restart.
 
@@ -16,7 +16,8 @@ Minecraft 26.4 support on Fabric and Paper, and a fix for config edits being los
 - Jars ship for Minecraft `1.21.11`, `26.1.x`, `26.2`, `26.3`, and `26.4.x`, for both Fabric and Paper
 - The `1.21.11` jars run on Java 21+; all `26.x` jars require Java 25
 - Fabric servers on 26.4.x need Fabric API `0.169.4` or newer
-- FastAsyncWorldEdit does not support Minecraft 26.4 yet, and FAWE 2.16.1 stops a 26.4.1 server from starting — leave it out until a compatible FAWE release is available. The Axiom integration works on 26.4.1.
+- FastAsyncWorldEdit does not list Minecraft 26.4 support yet, and the version we tested (2.16.1) stops a 26.4.1 server from starting — leave it out until a compatible FAWE release is available. The Axiom integration works on 26.4.1.
+- **When updating, run `/sz reload` before stopping the old version** if you have edited `config.json` since the server started; otherwise the old version overwrites those edits one last time
 - Existing configs, claims, and data work unchanged
 
 ## 1.6.0 — 2026-10-29
