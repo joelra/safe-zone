@@ -45,7 +45,7 @@ Safe Zone is a **server-side land claim mod/plugin** for **Minecraft 26.4, 26.3,
 
 ## Install
 
-Choose the build that matches your server software **and** your Minecraft version — each release ships one jar per supported version, marked by the `+<version>` suffix (e.g. `SafeZone-Paper-1.7.0+26.4.1.jar` for a Paper server on Minecraft 26.4.1; the `+26.4.1` jars cover all of 26.4.x and the `+26.1.2` jars all of 26.1.x).
+Choose the build that matches your server software **and** your Minecraft version — each release ships one jar per supported version, marked by the `+<version>` suffix (e.g. `SafeZone-Paper-1.7.1+26.4.1.jar` for a Paper server on Minecraft 26.4.1; the `+26.4.1` jars cover all of 26.4.x and the `+26.1.2` jars all of 26.1.x).
 
 ### Fabric
 
@@ -241,9 +241,13 @@ Edit `config.json` at any time, then run `/sz reload` or restart the server to a
 | `notificationRetentionDays` | `30` | Integer `>= 1` | How long queued offline notices are kept before pruning |
 | `wandRemoveConfirmSeconds` | `5` | Integer `>= 1` | Confirmation window for wand-based claim removal |
 | `commandRemoveConfirmSeconds` | `10` | Integer `>= 1` | Confirmation window for `/claim remove` |
-| `wandSelectionRangeBlocks` | `64` | Integer `0`–`512` | Claim wand selection and preview range in blocks; `0` uses the maximum (512). High values cost more server time, see below |
+| `wandSelectionRangeBlocks` | `64` | Integer `0`–`512` | Claim wand selection and preview range in blocks; `0` uses the maximum (512). Higher values cost slightly more server time, see below |
+| `wandOutlineStep` | `4` | Integer `>= 1` | Blocks between outline markers; small claims use a tighter spacing |
+| `wandConfirmDisplaySeconds` | `3` | Integer `>= 0` | How long a new or resized claim stays outlined |
 
-**Wand range and performance:** while a player holds the claim wand, the server traces their line of sight about 2.5 times per second, up to `wandSelectionRangeBlocks` away. `0` (512 blocks) can check up to 8 times as many blocks per trace as the default `64`, with the highest cost when players look at the sky or horizon. Players who aren't holding the wand don't add to this cost. On busy servers, keep the default or raise it only as far as your claim sizes need. Only loaded chunks can be targeted, so the server's view distance also limits the range.
+**Wand range and performance:** while a player holds the claim wand, the server traces their line of sight about 2.5 times per second. The cost is small: under 0.03 ms per trace at the maximum range in our Fabric tests, and nothing for players who aren't holding the wand. It grows with `wandSelectionRangeBlocks` and the number of players holding a wand, so lower the range if you need to save server time. Only loaded chunks can be targeted, so the server's view distance also limits the range.
+
+**Outlines and network traffic:** outline markers are sent to each viewer when they change, and again within about 2 seconds in case the client lost them. If players show many large claims at once with `/claim show`, a higher `wandOutlineStep` reduces the traffic.
 
 ### Ops settings
 

@@ -30,8 +30,7 @@ public final class ClaimValidator {
 		if (!overworld) {
 			return ClaimValidationResult.denied(ClaimValidationFailure.DIMENSION_NOT_ALLOWED, null);
 		}
-		if (Math.abs(secondCorner.x() - firstCorner.x()) + 1 > maxClaimWidth
-			|| Math.abs(secondCorner.z() - firstCorner.z()) + 1 > maxClaimDepth) {
+		if (exceedsMaxSize(firstCorner, secondCorner, maxClaimWidth, maxClaimDepth)) {
 			return ClaimValidationResult.denied(ClaimValidationFailure.CLAIM_TOO_LARGE, null);
 		}
 		if (enforceClaimLimit && ownerClaimLimit > 0 && ownerClaimCount >= ownerClaimLimit) {
@@ -49,5 +48,10 @@ public final class ClaimValidator {
 		}
 
 		return ClaimValidationResult.allowed();
+	}
+
+	static boolean exceedsMaxSize(ClaimCoordinates firstCorner, ClaimCoordinates secondCorner, int maxClaimWidth, int maxClaimDepth) {
+		return Math.abs(secondCorner.x() - firstCorner.x()) + 1 > maxClaimWidth
+			|| Math.abs(secondCorner.z() - firstCorner.z()) + 1 > maxClaimDepth;
 	}
 }

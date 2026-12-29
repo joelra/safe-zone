@@ -71,6 +71,17 @@ class ClaimLookupIndexTest {
 		assertEquals(1, nearbyClaims.size());
 	}
 
+	@Test
+	void nearbyClaimLookupHandlesWorldSizedAreas() {
+		ClaimLookupIndex index = new ClaimLookupIndex();
+		ClaimData inside = claim("inside", UUID.randomUUID(), -500, -500, -480, -480, 100L);
+		ClaimData outside = claim("outside", UUID.randomUUID(), 5000, -500, 5010, -490, 200L);
+		index.rebuild(List.of(inside, outside));
+
+		assertIterableEquals(List.of(inside), index.getNearbyClaims(
+			new ClaimCoordinates(-29_000_000, 64, -29_000_000), new ClaimCoordinates(0, 64, 0), 10, null));
+	}
+
 	private static ClaimData claim(String claimId, UUID ownerId, int minX, int minZ, int maxX, int maxZ, long createdAt) {
 		return new ClaimData(claimId, ownerId.toString(), "Owner",
 			new ClaimCoordinates(minX, 64, minZ), new ClaimCoordinates(maxX, 64, maxZ), createdAt);

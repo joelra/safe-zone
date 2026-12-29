@@ -1,0 +1,88 @@
+package com.simpleforapanda.safezone.manager;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ClaimOutlineTest {
+	private static List<String> markers(int minX, int maxX, int minZ, int maxZ, int step, int viewerX, int viewerZ) {
+		List<String> result = new ArrayList<>();
+		ClaimOutline.forEachMarker(minX, maxX, minZ, maxZ, step, viewerX, viewerZ,
+			(x, z, corner) -> result.add(x + "," + z + (corner ? "*" : "")));
+		return result;
+	}
+
+	@Test
+	void drawsTheWholeOutlineOfANearbyClaim() {
+		assertEquals(
+			Set.of("0,0", "4,0", "8,0", "0,8", "4,8", "8,8", "0,4", "8,4", "0,0*", "0,8*", "8,0*", "8,8*"),
+			new HashSet<>(markers(0, 8, 0, 8, 4, 4, 4)));
+	}
+
+	@Test
+	void hugeSelectionsOnlyVisitMarkersNearTheViewer() {
+		int far = 29_000_000;
+		List<String> near = markers(-far, far, -far, far, 4, far, far);
+
+		assertTrue(near.size() < 600, "visited " + near.size());
+		assertTrue(near.contains(far + "," + far + "*"));
+		for (String marker : near) {
+			String[] parts = marker.replace("*", "").split(",");
+			assertTrue(far - Integer.parseInt(parts[0]) <= ClaimOutline.MAX_VISIBLE_DISTANCE, marker);
+			assertTrue(far - Integer.parseInt(parts[1]) <= ClaimOutline.MAX_VISIBLE_DISTANCE, marker);
+		}
+	}
+
+	@Test
+	void markersDoNotShiftWhenTheViewerMoves() {
+		Set<String> first = new HashSet<>(markers(0, 5000, 0, 10, 4, 2000, 0));
+		Set<String> second = new HashSet<>(markers(0, 5000, 0, 10, 4, 2003, 0));
+		first.retainAll(second);
+		assertTrue(first.size() > 450, "only " + first.size() + " markers stayed in place");
+	}
+
+	@Test
+	void sendsOnlyChangesAndResendsEverythingWithinOneCycle() {
+		Map<Integer, String> previous = new HashMap<>();
+		for (int i = 0; i < 100; i++) {
+			previous.put(i, "glass");
+		}
+		Map<Integer, String> desired = new HashMap<>(previous);
+		desired.remove(7);
+		desired.put(8, "gold");
+		desired.put(200, "glass");
+
+		List<Integer> restored = new ArrayList<>();
+		Set<Integer> shown = new HashSet<>();
+		ClaimOutline.sendUpdates(previous, desired, 1, false, restored::add, (position, state) -> shown.add(position));
+		assertEquals(List.of(7), restored);
+		assertTrue(shown.contains(8) && shown.contains(200));
+		assertTrue(shown.size() < 25, "sent " + shown.size());
+
+		Set<Integer> cycle = new HashSet<>();
+		int sent = 0;
+		for (int pass = 0; pass < ClaimOutline.RESEND_PASSES; pass++) {
+			int before = cycle.size();
+			ClaimOutline.sendUpdates(desired, desired, pass, false, restored::add, (position, state) -> cycle.add(position));
+			sent += cycle.size() - before;
+		}
+		assertEquals(desired.keySet(), cycle);
+		assertEquals(desired.size(), sent);
+	}
+
+	@Test
+	void resendAllSendsEveryMarker() {
+		Map<Integer, String> outline = Map.of(1, "glass", 2, "glass", 3, "gold");
+		Set<Integer> shown = new HashSet<>();
+		ClaimOutline.sendUpdates(outline, outline, 0, true, position -> { }, (position, state) -> shown.add(position));
+		assertEquals(outline.keySet(), shown);
+	}
+}

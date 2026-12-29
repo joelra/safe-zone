@@ -19,7 +19,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class ClaimVisualizationManager {
@@ -46,6 +48,8 @@ public final class ClaimVisualizationManager {
 	private final ClaimWandHandler claimWandHandler;
 	private final Map<UUID, Map<BlockPos, BlockState>> activePreviews = new HashMap<>();
 	private final Map<UUID, ConfirmedClaim> activeConfirmations = new HashMap<>();
+	private final Set<UUID> redrawRequests = new HashSet<>();
+	private long pass;
 
 	public ClaimVisualizationManager(ClaimManager claimManager, ClaimWandHandler claimWandHandler) {
 		this.claimManager = claimManager;
@@ -57,6 +61,7 @@ public final class ClaimVisualizationManager {
 			return;
 		}
 
+		this.pass++;
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			refreshPlayer(player);
 		}
@@ -65,6 +70,16 @@ public final class ClaimVisualizationManager {
 	public void clearPlayer(ServerPlayer player) {
 		this.activeConfirmations.remove(player.getUUID());
 		applyPreview(player, Map.of());
+	}
+
+	/**
+	 * Resends the player's whole outline on the next pass. Call this when the player touches a
+	 * block, because the server then sends them the real block and wipes any marker there.
+	 */
+	public void requestRedraw(ServerPlayer player) {
+		if (this.activePreviews.containsKey(player.getUUID())) {
+			this.redrawRequests.add(player.getUUID());
+		}
 	}
 
 	public void refreshPlayer(ServerPlayer player) {
@@ -215,23 +230,8 @@ public final class ClaimVisualizationManager {
 		int minZ = Math.min(firstCorner.getZ(), secondCorner.getZ());
 		int maxZ = Math.max(firstCorner.getZ(), secondCorner.getZ());
 
-		// Scale the step so small claims show intermediate glass markers between corners
-		int xStep = Math.max(1, Math.min(maxOutlineStep, (maxX - minX) / 2));
-		int zStep = Math.max(1, Math.min(maxOutlineStep, (maxZ - minZ) / 2));
-
-		for (int x = minX; x <= maxX; x += xStep) {
-			addMarker(desiredPreview, level, context, x, minZ, edgeState);
-			addMarker(desiredPreview, level, context, x, maxZ, edgeState);
-		}
-		for (int z = minZ; z <= maxZ; z += zStep) {
-			addMarker(desiredPreview, level, context, minX, z, edgeState);
-			addMarker(desiredPreview, level, context, maxX, z, edgeState);
-		}
-
-		addMarker(desiredPreview, level, context, minX, minZ, cornerState);
-		addMarker(desiredPreview, level, context, minX, maxZ, cornerState);
-		addMarker(desiredPreview, level, context, maxX, minZ, cornerState);
-		addMarker(desiredPreview, level, context, maxX, maxZ, cornerState);
+		ClaimOutline.forEachMarker(minX, maxX, minZ, maxZ, maxOutlineStep, context.viewerX(), context.viewerZ(),
+			(x, z, corner) -> addMarker(desiredPreview, level, context, x, z, corner ? cornerState : edgeState));
 	}
 
 	private static void addMarker(Map<BlockPos, BlockState> desiredPreview, ServerLevel level, PreviewContext context,
@@ -264,16 +264,14 @@ public final class ClaimVisualizationManager {
 	private void applyPreview(ServerPlayer player, Map<BlockPos, BlockState> desiredPreview) {
 		Map<BlockPos, BlockState> previousPreview = this.activePreviews.getOrDefault(player.getUUID(), Map.of());
 
-		for (Map.Entry<BlockPos, BlockState> previousEntry : previousPreview.entrySet()) {
-			if (!desiredPreview.containsKey(previousEntry.getKey())) {
-				sendBlockUpdate(player, previousEntry.getKey(), player.level().getBlockState(previousEntry.getKey()));
-			}
-		}
-
-		// Always resend every desired block so chunk-load resets are corrected on the next tick.
-		for (Map.Entry<BlockPos, BlockState> desiredEntry : desiredPreview.entrySet()) {
-			sendBlockUpdate(player, desiredEntry.getKey(), desiredEntry.getValue());
-		}
+		ClaimOutline.sendUpdates(previousPreview, desiredPreview, this.pass, this.redrawRequests.remove(player.getUUID()),
+			pos -> {
+				// Clients forget markers in unloaded chunks, so there is nothing to restore there.
+				if (((ServerLevel) player.level()).hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) {
+					sendBlockUpdate(player, pos, player.level().getBlockState(pos));
+				}
+			},
+			(pos, state) -> sendBlockUpdate(player, pos, state));
 
 		if (desiredPreview.isEmpty()) {
 			this.activePreviews.remove(player.getUUID());
@@ -382,7 +380,8 @@ public final class ClaimVisualizationManager {
 
 	private static PreviewContext createPreviewContext(ServerPlayer player, BlockPos focusPos) {
 		ServerLevel level = (ServerLevel) player.level();
-		return new PreviewContext(shouldUseSurfaceAnchors(level, player, focusPos), focusPos.getY());
+		return new PreviewContext(shouldUseSurfaceAnchors(level, player, focusPos), focusPos.getY(),
+			player.getBlockX(), player.getBlockZ());
 	}
 
 	private static boolean shouldUseSurfaceAnchors(ServerLevel level, ServerPlayer player, BlockPos focusPos) {
@@ -466,7 +465,7 @@ public final class ClaimVisualizationManager {
 		};
 	}
 
-	private record PreviewContext(boolean useSurfaceAnchors, int referenceY) {
+	private record PreviewContext(boolean useSurfaceAnchors, int referenceY, int viewerX, int viewerZ) {
 	}
 
 	private record ConfirmedClaim(ClaimData claim, long expiresAt) {
