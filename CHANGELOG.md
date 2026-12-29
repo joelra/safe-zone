@@ -9,6 +9,7 @@ Performance fixes for Fabric and Paper. Recommended for every server.
 - **Less server load on Fabric**: Safe Zone did unnecessary work for every online player several times a second, even for players who never used a claim wand. That work is now close to zero.
 - **No more freezes from an unfinished selection**: selecting a first corner and then travelling far away with the wand still in hand could freeze the server, on both Fabric and Paper
 - **Less network traffic from claim outlines**: outline markers are now sent when they change instead of all being resent several times a second. If a marker disappears, for example after its chunk reloads, it comes back within about 2 seconds.
+- **Matching Build Access menu**: the help item in the trust menu is now a book on Fabric too, and the "Seen" line on player heads uses the same easier-to-read color as on Paper
 
 ### Compatibility notes
 

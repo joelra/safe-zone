@@ -278,7 +278,7 @@ public class TrustMenu extends AbstractContainerMenu {
 	}
 
 	private ItemStack createPageInfoItem(ClaimData claim, int trustedCount, int untrustedCount) {
-		ItemStack info = new ItemStack(Items.PAPER);
+		ItemStack info = new ItemStack(Items.BOOK);
 		info.set(DataComponents.CUSTOM_NAME, Component.literal(SafeZoneText.TRUST_MENU_INFO_TITLE).withStyle(ChatFormatting.GOLD));
 		List<Component> lore = new ArrayList<>();
 		lore.add(Component.literal(SafeZoneText.trustMenuClaimLine(claim.claimId)).withStyle(ChatFormatting.YELLOW));
@@ -309,7 +309,7 @@ public class TrustMenu extends AbstractContainerMenu {
 			Component.literal(SafeZoneText.trustMenuPlayerAction(entry.trusted()))
 				.withStyle(ChatFormatting.YELLOW),
 			Component.literal(SafeZoneText.trustMenuSeenStatus(entry.online()))
-				.withStyle(ChatFormatting.BLUE)
+				.withStyle(ChatFormatting.AQUA)
 		)));
 		if (entry.trusted()) {
 			skull.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
