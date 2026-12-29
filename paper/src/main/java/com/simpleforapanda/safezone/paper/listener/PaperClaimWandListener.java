@@ -82,7 +82,7 @@ public final class PaperClaimWandListener implements Listener {
 				return;
 			}
 		} else if (action == Action.RIGHT_CLICK_AIR) {
-			clickedBlock = player.getTargetBlockExact(config.gameplay.wandSelectionRangeBlocks);
+			clickedBlock = player.getTargetBlockExact(config.gameplay.effectiveWandSelectionRange());
 			if (clickedBlock == null) {
 				// Genuinely looking at nothing — suppress vanilla hoe but take no claim action.
 				event.setUseItemInHand(Event.Result.DENY);

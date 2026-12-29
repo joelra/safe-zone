@@ -17,8 +17,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -95,7 +93,7 @@ public final class ClaimVisualizationManager {
 			this.activeConfirmations.put(player.getUUID(),
 				new ConfirmedClaim(claim, System.currentTimeMillis() + gameplayConfig.wandConfirmDisplayMillis())));
 
-		int selectionRange = gameplayConfig.wandSelectionRangeBlocks;
+		int selectionRange = gameplayConfig.effectiveWandSelectionRange();
 		int outlineStep = gameplayConfig.wandOutlineStep;
 		BlockPos lookTarget = resolvePreviewTarget(player, selectionRange);
 
@@ -238,6 +236,9 @@ public final class ClaimVisualizationManager {
 
 	private static void addMarker(Map<BlockPos, BlockState> desiredPreview, ServerLevel level, PreviewContext context,
 		int x, int z, BlockState state) {
+		if (!level.hasChunk(x >> 4, z >> 4)) {
+			return; // Never load chunks just to draw an outline.
+		}
 		BlockPos anchorPos = resolveAnchor(level, context, x, z);
 		if (anchorPos != null) {
 			desiredPreview.put(anchorPos, state);
@@ -376,11 +377,7 @@ public final class ClaimVisualizationManager {
 	}
 
 	private static BlockPos resolvePreviewTarget(ServerPlayer player, int rangeBlocks) {
-		HitResult hitResult = player.pick(rangeBlocks, 0.0F, false);
-		if (hitResult instanceof BlockHitResult blockHitResult && hitResult.getType() == HitResult.Type.BLOCK) {
-			return blockHitResult.getBlockPos();
-		}
-		return player.blockPosition();
+		return WandRaycast.findTarget(player, rangeBlocks).orElseGet(player::blockPosition);
 	}
 
 	private static PreviewContext createPreviewContext(ServerPlayer player, BlockPos focusPos) {

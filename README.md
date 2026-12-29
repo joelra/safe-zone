@@ -241,7 +241,9 @@ Edit `config.json` at any time, then run `/sz reload` or restart the server to a
 | `notificationRetentionDays` | `30` | Integer `>= 1` | How long queued offline notices are kept before pruning |
 | `wandRemoveConfirmSeconds` | `5` | Integer `>= 1` | Confirmation window for wand-based claim removal |
 | `commandRemoveConfirmSeconds` | `10` | Integer `>= 1` | Confirmation window for `/claim remove` |
-| `wandSelectionRangeBlocks` | `64` | Integer `>= 0` | Claim wand selection and preview range; `0` uses the maximum supported range |
+| `wandSelectionRangeBlocks` | `64` | Integer `0`–`512` | Claim wand selection and preview range in blocks; `0` uses the maximum (512). High values cost more server time, see below |
+
+**Wand range and performance:** while a player holds the claim wand, the server traces their line of sight about 2.5 times per second, up to `wandSelectionRangeBlocks` away. `0` (512 blocks) can check up to 8 times as many blocks per trace as the default `64`, with the highest cost when players look at the sky or horizon. Players who aren't holding the wand don't add to this cost. On busy servers, keep the default or raise it only as far as your claim sizes need. Only loaded chunks can be targeted, so the server's view distance also limits the range.
 
 ### Ops settings
 

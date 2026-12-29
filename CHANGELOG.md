@@ -8,6 +8,8 @@ Minecraft 26.4 support on Fabric and Paper, and a fix for config edits being los
 
 - **Minecraft 26.4 and 26.4.1 support** on Fabric and Paper — pick the `+26.4.1` jar for either version, e.g. `SafeZone-Paper-1.7.0+26.4.1.jar` for a Paper server on 26.4.1
 - **Config edits survive a restart**: changes made to `config.json` while the server was running were overwritten with the old settings when it stopped. This is fixed on every supported Minecraft version. Use `/sz reload` to apply edits without restarting — Minecraft's own `/reload` does not reload Safe Zone.
+- **Maximum wand range works**: `wandSelectionRangeBlocks: 0` now gives the maximum range of 512 blocks instead of being reset to `64`. It costs more server time for each player holding the wand, so on busy servers raise the range only as far as you need. The default is still `64`, and values above `512` now count as `512`.
+- **Less lag from the claim wand on Fabric**: aiming the wand into the distance no longer makes the server load or generate chunks
 
 ### Compatibility notes
 

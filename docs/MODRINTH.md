@@ -126,7 +126,7 @@ Safe Zone stores gameplay and ops settings together in one pretty-printed `confi
 - `windChargeKnockbackInClaims` — `true`; set `false` to suppress wind-charge knockback for players standing inside claims (the wilderness is never affected)
 - `wandRemoveConfirmSeconds` — `5`
 - `commandRemoveConfirmSeconds` — `10`
-- `wandSelectionRangeBlocks` — `64`; `0` uses the maximum supported range
+- `wandSelectionRangeBlocks` — `64`; `0` uses the maximum (512). Higher values cost more server time for each player holding the wand, so on busy servers raise it only as far as your claim sizes need
 
 ### Ops defaults
 

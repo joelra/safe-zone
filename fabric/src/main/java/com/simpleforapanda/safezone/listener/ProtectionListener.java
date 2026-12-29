@@ -5,6 +5,7 @@ import com.simpleforapanda.safezone.item.ClaimWandHandler;
 import com.simpleforapanda.safezone.manager.ClaimManager;
 import com.simpleforapanda.safezone.manager.ClaimVisualizationManager;
 import com.simpleforapanda.safezone.manager.PlayerMessageHelper;
+import com.simpleforapanda.safezone.manager.WandRaycast;
 import com.simpleforapanda.safezone.protection.RideableEntityClassifier;
 import com.simpleforapanda.safezone.runtime.FabricAdminInspectService;
 import com.simpleforapanda.safezone.runtime.FabricRuntime;
@@ -173,10 +174,10 @@ public final class ProtectionListener {
 			return InteractionResult.SUCCESS;
 		}
 
-		int range = this.claimManager.getGameplayConfig().wandSelectionRangeBlocks;
-		HitResult hitResult = player.pick(range, 0.0F, false);
-		if (hitResult instanceof BlockHitResult blockHit && hitResult.getType() == HitResult.Type.BLOCK) {
-			InteractionResult result = this.claimWandHandler.handleUseOn(serverPlayer, (net.minecraft.server.level.ServerLevel) level, blockHit.getBlockPos());
+		int range = this.claimManager.getGameplayConfig().effectiveWandSelectionRange();
+		var target = WandRaycast.findTarget(serverPlayer, range);
+		if (target.isPresent()) {
+			InteractionResult result = this.claimWandHandler.handleUseOn(serverPlayer, (net.minecraft.server.level.ServerLevel) level, target.get());
 			if (result == InteractionResult.SUCCESS) {
 				this.claimVisualizationManager.refreshPlayer(serverPlayer);
 			}
