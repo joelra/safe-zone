@@ -2,9 +2,12 @@ package com.simpleforapanda.safezone.item;
 
 import com.simpleforapanda.safezone.data.GameplayConfig;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+
+import java.util.Optional;
 
 public final class ModItems {
 	private ModItems() {
@@ -31,17 +34,17 @@ public final class ModItems {
 			return GameplayConfig.DEFAULT_CLAIM_WAND_ITEM_ID;
 		}
 
-		return BuiltInRegistries.ITEM.stream()
-			.anyMatch(item -> BuiltInRegistries.ITEM.getKey(item).toString().equals(itemId))
-			? itemId
-			: GameplayConfig.DEFAULT_CLAIM_WAND_ITEM_ID;
+		return findItem(itemId).isPresent() ? itemId : GameplayConfig.DEFAULT_CLAIM_WAND_ITEM_ID;
 	}
 
 	private static Item resolveClaimWandItem(String itemId) {
-		String resolvedItemId = normalizeClaimWandItemId(itemId);
-		return BuiltInRegistries.ITEM.stream()
-			.filter(item -> BuiltInRegistries.ITEM.getKey(item).toString().equals(resolvedItemId))
-			.findFirst()
-			.orElse(Items.GOLDEN_HOE);
+		return findItem(itemId).orElse(Items.GOLDEN_HOE);
+	}
+
+	/** Looks the item up directly: this runs for every player several times a second, so never scan the registry. */
+	private static Optional<Item> findItem(String itemId) {
+		Identifier id = itemId == null ? null : Identifier.tryParse(itemId);
+		// Only full IDs such as "minecraft:golden_hoe" are valid, not the short form.
+		return id == null || !id.toString().equals(itemId) ? Optional.empty() : BuiltInRegistries.ITEM.getOptional(id);
 	}
 }

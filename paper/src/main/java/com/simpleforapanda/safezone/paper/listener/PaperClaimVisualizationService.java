@@ -4,6 +4,7 @@ import com.simpleforapanda.safezone.data.ClaimCoordinates;
 import com.simpleforapanda.safezone.data.ClaimData;
 import com.simpleforapanda.safezone.data.PermissionResult;
 import com.simpleforapanda.safezone.data.SafeZoneConfig;
+import com.simpleforapanda.safezone.manager.ClaimOutline;
 import com.simpleforapanda.safezone.manager.ClaimValidationResult;
 import com.simpleforapanda.safezone.paper.runtime.PaperClaimStore;
 import com.simpleforapanda.safezone.paper.runtime.PaperRuntime;
@@ -17,7 +18,10 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -25,6 +29,7 @@ import org.bukkit.scheduler.BukkitTask;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -53,6 +58,8 @@ public final class PaperClaimVisualizationService implements Listener {
 	private final PaperClaimWandState wandState;
 	private final Map<UUID, Map<PreviewBlockPos, BlockData>> activePreviews = new ConcurrentHashMap<>();
 	private final Map<UUID, ConfirmedClaim> activeConfirmations = new ConcurrentHashMap<>();
+	private final Set<UUID> redrawRequests = ConcurrentHashMap.newKeySet();
+	private long pass;
 	private BukkitTask task;
 
 	public PaperClaimVisualizationService(JavaPlugin plugin, PaperRuntime runtime, PaperClaimWandState wandState) {
@@ -94,11 +101,31 @@ public final class PaperClaimVisualizationService implements Listener {
 		UUID playerId = event.getPlayer().getUniqueId();
 		this.activePreviews.remove(playerId);
 		this.activeConfirmations.remove(playerId);
+		this.redrawRequests.remove(playerId);
+	}
+
+	// Touching a block makes the server resend it, which wipes an outline marker at that spot,
+	// so the whole outline is resent on the next pass. This applies to denied actions too.
+	@EventHandler(priority = EventPriority.MONITOR)
+	public void onPlayerInteract(PlayerInteractEvent event) {
+		requestRedraw(event.getPlayer());
+	}
+
+	@EventHandler(priority = EventPriority.MONITOR)
+	public void onBlockBreak(BlockBreakEvent event) {
+		requestRedraw(event.getPlayer());
+	}
+
+	private void requestRedraw(Player player) {
+		if (this.activePreviews.containsKey(player.getUniqueId())) {
+			this.redrawRequests.add(player.getUniqueId());
+		}
 	}
 
 	private void tick() {
 		SafeZoneConfig config = this.runtime.services().configService().current();
 		PaperClaimStore claimStore = this.runtime.services().claimStore();
+		this.pass++;
 		for (Player player : Bukkit.getOnlinePlayers()) {
 			refreshPlayer(player, config, claimStore);
 		}
@@ -123,23 +150,8 @@ public final class PaperClaimVisualizationService implements Listener {
 		int minZ = Math.min(firstCorner.z(), secondCorner.z());
 		int maxZ = Math.max(firstCorner.z(), secondCorner.z());
 
-		// Scale the step so small claims show intermediate glass markers between corners
-		int xStep = Math.max(1, Math.min(maxOutlineStep, (maxX - minX) / 2));
-		int zStep = Math.max(1, Math.min(maxOutlineStep, (maxZ - minZ) / 2));
-
-		for (int x = minX; x <= maxX; x += xStep) {
-			addMarker(desiredPreview, world, context, x, minZ, edgeState);
-			addMarker(desiredPreview, world, context, x, maxZ, edgeState);
-		}
-		for (int z = minZ; z <= maxZ; z += zStep) {
-			addMarker(desiredPreview, world, context, minX, z, edgeState);
-			addMarker(desiredPreview, world, context, maxX, z, edgeState);
-		}
-
-		addMarker(desiredPreview, world, context, minX, minZ, cornerState);
-		addMarker(desiredPreview, world, context, minX, maxZ, cornerState);
-		addMarker(desiredPreview, world, context, maxX, minZ, cornerState);
-		addMarker(desiredPreview, world, context, maxX, maxZ, cornerState);
+		ClaimOutline.forEachMarker(minX, maxX, minZ, maxZ, maxOutlineStep, context.viewerX(), context.viewerZ(),
+			(x, z, corner) -> addMarker(desiredPreview, world, context, x, z, corner ? cornerState : edgeState));
 	}
 
 	private static void addMarker(
@@ -183,16 +195,9 @@ public final class PaperClaimVisualizationService implements Listener {
 	private void applyPreview(Player player, Map<PreviewBlockPos, BlockData> desiredPreview) {
 		Map<PreviewBlockPos, BlockData> previousPreview = this.activePreviews.getOrDefault(player.getUniqueId(), Map.of());
 
-		for (Map.Entry<PreviewBlockPos, BlockData> previousEntry : previousPreview.entrySet()) {
-			if (!desiredPreview.containsKey(previousEntry.getKey())) {
-				sendBlockChange(player, previousEntry.getKey(), actualBlockData(previousEntry.getKey()));
-			}
-		}
-
-		// Always resend every desired block so chunk-load resets are corrected on the next tick.
-		for (Map.Entry<PreviewBlockPos, BlockData> desiredEntry : desiredPreview.entrySet()) {
-			sendBlockChange(player, desiredEntry.getKey(), desiredEntry.getValue());
-		}
+		ClaimOutline.sendUpdates(previousPreview, desiredPreview, this.pass, this.redrawRequests.remove(player.getUniqueId()),
+			pos -> restoreBlock(player, pos),
+			(pos, data) -> sendBlockChange(player, pos, data));
 
 		if (desiredPreview.isEmpty()) {
 			this.activePreviews.remove(player.getUniqueId());
@@ -201,9 +206,12 @@ public final class PaperClaimVisualizationService implements Listener {
 		}
 	}
 
-	private static BlockData actualBlockData(PreviewBlockPos pos) {
+	private static void restoreBlock(Player player, PreviewBlockPos pos) {
 		World world = Bukkit.getWorld(pos.worldId());
-		return world == null ? Material.AIR.createBlockData() : world.getBlockAt(pos.x(), pos.y(), pos.z()).getBlockData();
+		// Clients forget markers in unloaded chunks, so there is nothing to restore there.
+		if (world != null && world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4)) {
+			sendBlockChange(player, pos, world.getBlockAt(pos.x(), pos.y(), pos.z()).getBlockData());
+		}
 	}
 
 	private static void sendBlockChange(Player player, PreviewBlockPos pos, BlockData data) {
@@ -318,7 +326,8 @@ public final class PaperClaimVisualizationService implements Listener {
 	}
 
 	private static PreviewContext createPreviewContext(Player player, ClaimCoordinates focusPos) {
-		return new PreviewContext(shouldUseSurfaceAnchors(player.getWorld(), player, focusPos), focusPos.y());
+		return new PreviewContext(shouldUseSurfaceAnchors(player.getWorld(), player, focusPos), focusPos.y(),
+			player.getLocation().getBlockX(), player.getLocation().getBlockZ());
 	}
 
 	private static boolean shouldUseSurfaceAnchors(World world, Player player, ClaimCoordinates focusPos) {
@@ -551,7 +560,7 @@ public final class PaperClaimVisualizationService implements Listener {
 		};
 	}
 
-	private record PreviewContext(boolean useSurfaceAnchors, int referenceY) {
+	private record PreviewContext(boolean useSurfaceAnchors, int referenceY, int viewerX, int viewerZ) {
 	}
 
 	private record PreviewBlockPos(UUID worldId, int x, int y, int z) {

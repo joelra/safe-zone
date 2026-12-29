@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.1 (unreleased)
+
+Performance fixes for Fabric and Paper. Recommended for every server.
+
+### What's fixed
+
+- **Less server load on Fabric**: Safe Zone did unnecessary work for every online player several times a second, even for players who never used a claim wand. That work is now close to zero.
+- **No more freezes from an unfinished selection**: selecting a first corner and then travelling far away with the wand still in hand could freeze the server, on both Fabric and Paper
+- **Less network traffic from claim outlines**: outline markers are now sent when they change instead of all being resent several times a second. If a marker disappears, for example after its chunk reloads, it comes back within about 2 seconds.
+- **Matching Build Access menu**: the help item in the trust menu is now a book on Fabric too, and the "Seen" line on player heads uses the same easier-to-read color as on Paper
+
+### Compatibility notes
+
+- Jars ship for Minecraft `1.21.11`, `26.1.x`, `26.2`, `26.3`, and `26.4.x`, for both Fabric and Paper
+- The `1.21.11` jars run on Java 21+; all `26.x` jars require Java 25
+- Fabric servers on 26.4.x need Fabric API `0.169.4` or newer
+- FastAsyncWorldEdit does not list Minecraft 26.4 support yet, and the version we tested (2.16.1) stops a 26.4.1 server from starting — leave it out until a compatible FAWE release is available
+- When updating from 1.6.0 or older, run `/sz reload` before stopping the server if you have edited `config.json` since it started; otherwise the old version overwrites those edits one last time
+- Existing configs, claims, and data work unchanged
+
 ## 1.7.0 — 2026-12-28
 
 Minecraft 26.4 support on Fabric and Paper, and a fix for config edits being lost on restart.

@@ -79,22 +79,36 @@ public final class ClaimLookupIndex {
 		int minZ = Math.min(firstCorner.z(), secondCorner.z()) - distance;
 		int maxZ = Math.max(firstCorner.z(), secondCorner.z()) + distance;
 
+		int minChunkX = blockToChunkCoord(minX);
+		int maxChunkX = blockToChunkCoord(maxX);
+		int minChunkZ = blockToChunkCoord(minZ);
+		int maxChunkZ = blockToChunkCoord(maxZ);
 		Map<String, ClaimData> nearbyClaims = new LinkedHashMap<>();
-		for (long chunkKey : chunkKeys(minX, maxX, minZ, maxZ)) {
-			List<ClaimData> indexedClaims = this.claimsByChunk.get(chunkKey);
-			if (indexedClaims == null) {
-				continue;
-			}
-
-			for (ClaimData claim : indexedClaims) {
-				if (ignoredClaimId != null && ignoredClaimId.equals(claim.claimId)) {
-					continue;
+		long areaChunks = (maxChunkX - minChunkX + 1L) * (maxChunkZ - minChunkZ + 1L);
+		if (areaChunks > this.claimsByChunk.size()) {
+			// Fewer claimed chunks than chunks in the area: check those instead, so the cost has a limit.
+			this.claimsByChunk.forEach((chunkKey, indexedClaims) -> {
+				int chunkX = (int) (chunkKey >> 32);
+				int chunkZ = (int) (long) chunkKey;
+				if (chunkX >= minChunkX && chunkX <= maxChunkX && chunkZ >= minChunkZ && chunkZ <= maxChunkZ) {
+					addClaims(nearbyClaims, indexedClaims, ignoredClaimId);
 				}
-				nearbyClaims.putIfAbsent(claim.claimId, claim);
+			});
+		} else {
+			for (long chunkKey : chunkKeys(minX, maxX, minZ, maxZ)) {
+				addClaims(nearbyClaims, this.claimsByChunk.getOrDefault(chunkKey, List.of()), ignoredClaimId);
 			}
 		}
 
 		return nearbyClaims.values().stream().sorted(CLAIM_ORDER).toList();
+	}
+
+	private static void addClaims(Map<String, ClaimData> target, List<ClaimData> claims, String ignoredClaimId) {
+		for (ClaimData claim : claims) {
+			if (ignoredClaimId == null || !ignoredClaimId.equals(claim.claimId)) {
+				target.putIfAbsent(claim.claimId, claim);
+			}
+		}
 	}
 
 	private static void indexClaim(String key, ClaimData claim, Map<String, List<ClaimData>> index) {

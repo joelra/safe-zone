@@ -539,7 +539,12 @@ public final class CommonClaimService {
 	) {
 		requireLoaded();
 		int minClaimDistance = this.gameplayConfig.effectiveMinDistance();
-		Collection<ClaimData> nearbyClaims = this.claimLookupIndex.getNearbyClaims(firstCorner, secondCorner, minClaimDistance, ignoredClaimId);
+		// Oversized areas are denied anyway, and a player can walk any distance away from a selected corner.
+		boolean tooLarge = ClaimValidator.exceedsMaxSize(firstCorner, secondCorner,
+			this.gameplayConfig.maxClaimWidth, this.gameplayConfig.maxClaimDepth);
+		Collection<ClaimData> nearbyClaims = tooLarge
+			? List.of()
+			: this.claimLookupIndex.getNearbyClaims(firstCorner, secondCorner, minClaimDistance, ignoredClaimId);
 		return this.claimValidator.validate(
 			isClaimWorld,
 			ownerId,

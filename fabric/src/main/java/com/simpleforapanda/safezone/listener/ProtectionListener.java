@@ -68,6 +68,7 @@ public final class ProtectionListener {
 	}
 
 	private InteractionResult onAttackBlock(Player player, Level level, net.minecraft.world.InteractionHand hand, BlockPos pos, Direction direction) {
+		this.redrawOutline(player);
 		if (hand != net.minecraft.world.InteractionHand.MAIN_HAND) {
 			return InteractionResult.PASS;
 		}
@@ -102,7 +103,15 @@ public final class ProtectionListener {
 		return InteractionResult.FAIL;
 	}
 
+	/** Touching a block makes the server resend it, which wipes an outline marker at that spot. */
+	private void redrawOutline(Player player) {
+		if (player instanceof ServerPlayer serverPlayer) {
+			this.claimVisualizationManager.requestRedraw(serverPlayer);
+		}
+	}
+
 	private boolean allowBuildAction(Player player, BlockPos pos) {
+		this.redrawOutline(player);
 		if (!(player instanceof ServerPlayer serverPlayer)) {
 			return true;
 		}
@@ -131,12 +140,14 @@ public final class ProtectionListener {
 			if (result == InteractionResult.SUCCESS) {
 				this.claimVisualizationManager.refreshPlayer(serverPlayer);
 			}
+			this.redrawOutline(player);
 			return result;
 		}
 
 		if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) {
 			return InteractionResult.PASS;
 		}
+		this.redrawOutline(player);
 
 		if (hand == net.minecraft.world.InteractionHand.MAIN_HAND
 			&& this.adminInspectService.tryInspectClaim(this.claimManager, serverPlayer, heldItem, pos)) {
