@@ -22,14 +22,6 @@ Important protection fixes, claim names, and the same commands and messages on F
 - **Fabric**: a former owner with the Build Access menu still open could change who can build
 - **Both**: `/sz tp` now puts you on the surface, and on Fabric it works from any dimension
 
-### Compatibility notes
-
-- Jars ship for Minecraft `1.21.11`, `26.1.x`, `26.2`, `26.3`, and `26.4.x`, for both Fabric and Paper
-- The `1.21.11` jars need Java 21+; all `26.x` jars need Java 25
-- Fabric servers on 26.4.x need Fabric API `0.169.4` or newer
-- FastAsyncWorldEdit 2.16.1 stops a 26.4.1 server from starting. Leave it out until a compatible version is available
-- Existing configs, claims, and data work unchanged
-
 ## 1.7.1 — 2026-12-28
 
 Performance fixes for Fabric and Paper. Recommended for every server.
