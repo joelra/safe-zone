@@ -27,7 +27,7 @@ Safe Zone is a **server-side land claim mod/plugin** for **Minecraft 26.4, 26.3,
 | --- | --- |
 | Client requirement | No client mod required for the current core workflow |
 | Claiming flow | Use a configurable vanilla item wand to select two corners and create a claim |
-| Visual feedback | Preview outlines help with creating, resizing, and inspecting claims |
+| Visual feedback | Glowing outlines, visible through terrain, help with creating, resizing, and inspecting claims |
 | Player tools | `/claim` covers claim info, lists, trust access, and self-removal |
 | Admin tools | `/sz` covers inspection, transfers, moderation, limits, reloads, and wand recovery |
 | Platform support | Shared core logic with Fabric and Paper loader-specific adapters |
@@ -245,12 +245,18 @@ Edit `config.json` at any time, then run `/sz reload` or restart the server to a
 | `wandRemoveConfirmSeconds` | `5` | Integer `>= 1` | Confirmation window for wand-based claim removal |
 | `commandRemoveConfirmSeconds` | `10` | Integer `>= 1` | Confirmation window for `/claim remove` |
 | `wandSelectionRangeBlocks` | `64` | Integer `0`–`512` | Claim wand selection and preview range in blocks; `0` uses the maximum (512). Higher values cost slightly more server time, see below |
-| `wandOutlineStep` | `4` | Integer `>= 1` | Blocks between outline markers; small claims use a tighter spacing |
+| `outlineStyle` | `lines` | `lines` or `blocks` | How claims are outlined for players: glowing lines, or ghost blocks (colored glass with gold corners). See below |
+| `wandOutlineStep` | `4` | Integer `>= 1` | Blocks between ghost blocks when `outlineStyle` is `blocks`; small claims use a tighter spacing. Glowing lines ignore it |
 | `wandConfirmDisplaySeconds` | `3` | Integer `>= 0` | How long a new or resized claim stays outlined |
 
 **Wand range and performance:** while a player holds the claim wand, the server traces their line of sight about 2.5 times per second. The cost is small: under 0.03 ms per trace at the maximum range in our Fabric tests, and nothing for players who aren't holding the wand. It grows with `wandSelectionRangeBlocks` and the number of players holding a wand, so lower the range if you need to save server time. Only loaded chunks can be targeted, so the server's view distance also limits the range.
 
-**Outlines and network traffic:** outline markers are sent to each viewer when they change, and again within about 2 seconds in case the client lost them. While a player is choosing a corner or resizing, their outline updates about 10 times a second so it follows their aim. If players show many large claims at once with `/claim show`, a higher `wandOutlineStep` reduces the traffic.
+**Outline styles:** only the player using the wand or `/claim show` sees an outline, and no client mod is needed.
+
+- `lines` draws glowing lines along the exact edge of the claim, with a tall post on each corner. They follow the ground, stay on top of water, and show through terrain. Deep underground they are level with the player instead. The posts reach down to the sea or cave floor, and to players below the surface. They are drawn up to 256 blocks away on Fabric and 128 on Paper.
+- `blocks` shows blocks on the ground every few blocks along the edge, as versions up to 1.7.2 did.
+
+**Outlines and network traffic:** outlines are sent to each viewer when they change. While a player is choosing a corner or resizing, their outline updates about 10 times a second so it follows their aim. Ghost blocks are also sent again within about 2 seconds in case the client lost them; if players show many large claims at once with `/claim show`, a higher `wandOutlineStep` reduces that traffic.
 
 ### Ops settings
 
@@ -303,7 +309,7 @@ Not implemented yet:
 
 - **Building against someone else's chest (Paper):** to place a block against a chest or another usable block on the edge of a claim you have no access to, hold Shift.
 - **Double chests across a claim's edge:** players without access cannot open or create one, but if you extend your own chest over the edge, a hopper under the outside half can still take items from it. Keep both halves inside the claim.
-- **Paper corner preview:** after the second click for claim creation or resize, the gold corner block may not appear immediately until you move, re-enter the claim, or switch off and back onto the wand.
+- **Paper corner preview (`blocks` outlines):** after the second click for claim creation or resize, the gold corner block may not appear immediately until you move, re-enter the claim, or switch off and back onto the wand.
 - **FAWE "Operation completed" outside claims:** when a player's WorldEdit selection is entirely outside their claim areas, FAWE's region mask silently filters all block changes to zero — no blocks are modified — but FAWE still reports "Operation completed (N)". This is a limitation of FAWE's batch-level mask system, which cannot signal an early cancellation when a selection falls wholly outside allowed regions.
 
 ## Local development

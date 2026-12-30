@@ -39,7 +39,7 @@ This is a **multi-version** project built with [Stonecutter](https://stonecutter
 
 - Supported versions and the branch layout (`common`, `fabric`, `paper` branches) are declared in `settings.gradle.kts`.
 - Shared properties live in `gradle.properties`; per-version coordinates in `versions\<mc>\gradle.properties` (read from a branch via `stonecutter.node.sibling("").project.property(...)`).
-- Version-specific source uses two mechanisms: straight identifier renames are `replacements.string(...)` in the branch build script (e.g. `ContainerInput` ↔ `ClickType` in `fabric/build.gradle.kts`); structural differences are `//? if <predicate> { ... //?} else { ... }` comment blocks (e.g. `ColorCollection` vs named stained-glass fields).
+- Version-specific source uses two mechanisms: straight identifier renames are `replacements.string(...)` in the branch build script (e.g. `ContainerInput` ↔ `ClickType` in `fabric/build.gradle.kts`); structural differences are `//? if <predicate> { ... //?} else { ... }` comment blocks (e.g. `EntityTypes` vs `EntityType` constants).
 - The `common` module is compiled raw into the loader jars, bypassing Stonecutter processing — **never** put `//?` comments or replacement-target identifiers in `common` source.
 - `26.4.1` is the `vcsVersion`. **Run `.\gradlew.bat "Reset active project"` before committing** so the shared source is in the canonical state — CI enforces this (resets, then fails on any diff).
 - The `common` module is pure Java (no Minecraft imports); its source is compiled directly into the loader jars, since a sibling-project dependency triggers a loom/Stonecutter task cycle.
@@ -72,6 +72,7 @@ Important shared-core pieces:
 - `command\CommonPlayerCommands`, `command\CommonAdminCommands` — everything `/claim` and `/sz` do and say; loaders only parse input and implement `port\CommandActor` and `port\CommandRuntimePort`
 - `text\PlayerMessages`, `text\CommandLines`, `text\ChatLine` — all player-facing text; `FabricChat` and `PaperChat` render it
 - `protection\ProtectionRules` — what claims allow; loaders translate the answers into their events
+- `manager\ClaimOutline`, `manager\ShownOutline` — layout of the glowing claim outlines; `manager\BlockOutline` is the ghost-block style (`outlineStyle: blocks`). Loaders only draw them
 - `ui\TrustMenuView` — layout and clicks of the Build Access menu
 
 Important runtime composition pieces:

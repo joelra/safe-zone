@@ -18,6 +18,11 @@ public class GameplayConfig {
 	public static final int DEFAULT_WAND_OUTLINE_STEP = 4;
 	public static final int DEFAULT_WAND_CONFIRM_DISPLAY_SECONDS = 3;
 
+	/** Glowing lines along the exact edge. */
+	public static final String OUTLINE_LINES = "lines";
+	/** Colored blocks that only the viewer sees. */
+	public static final String OUTLINE_BLOCKS = "blocks";
+
 	public String claimWandItemId = DEFAULT_CLAIM_WAND_ITEM_ID;
 	public boolean starterKitEnabled = true;
 	public boolean dropStarterKitWhenInventoryFull = true;
@@ -32,6 +37,9 @@ public class GameplayConfig {
 	public int wandRemoveConfirmSeconds = DEFAULT_WAND_REMOVE_CONFIRM_SECONDS;
 	public int commandRemoveConfirmSeconds = DEFAULT_COMMAND_REMOVE_CONFIRM_SECONDS;
 	public int wandSelectionRangeBlocks = DEFAULT_WAND_SELECTION_RANGE_BLOCKS;
+	/** How claims are outlined: {@link #OUTLINE_LINES} or {@link #OUTLINE_BLOCKS}. */
+	public String outlineStyle = OUTLINE_LINES;
+	/** Spacing of the ghost blocks; only used by {@link #OUTLINE_BLOCKS}. */
 	public int wandOutlineStep = DEFAULT_WAND_OUTLINE_STEP;
 	public int wandConfirmDisplaySeconds = DEFAULT_WAND_CONFIRM_DISPLAY_SECONDS;
 	/**
@@ -74,12 +82,17 @@ public class GameplayConfig {
 		if (this.wandSelectionRangeBlocks < 0) {
 			this.wandSelectionRangeBlocks = DEFAULT_WAND_SELECTION_RANGE_BLOCKS;
 		}
+		this.outlineStyle = usesBlockOutlines() ? OUTLINE_BLOCKS : OUTLINE_LINES;
 		if (this.wandOutlineStep < 1) {
 			this.wandOutlineStep = DEFAULT_WAND_OUTLINE_STEP;
 		}
 		if (this.wandConfirmDisplaySeconds < 0) {
 			this.wandConfirmDisplaySeconds = DEFAULT_WAND_CONFIRM_DISPLAY_SECONDS;
 		}
+	}
+
+	public boolean usesBlockOutlines() {
+		return this.outlineStyle != null && this.outlineStyle.trim().equalsIgnoreCase(OUTLINE_BLOCKS);
 	}
 
 	public int effectiveMinDistance() {
@@ -136,6 +149,7 @@ public class GameplayConfig {
 		copy.wandRemoveConfirmSeconds = this.wandRemoveConfirmSeconds;
 		copy.commandRemoveConfirmSeconds = this.commandRemoveConfirmSeconds;
 		copy.wandSelectionRangeBlocks = this.wandSelectionRangeBlocks;
+		copy.outlineStyle = this.outlineStyle;
 		copy.wandOutlineStep = this.wandOutlineStep;
 		copy.wandConfirmDisplaySeconds = this.wandConfirmDisplaySeconds;
 		copy.windChargeKnockbackInClaims = this.windChargeKnockbackInClaims;
