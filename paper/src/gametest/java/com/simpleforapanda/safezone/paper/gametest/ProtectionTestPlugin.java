@@ -2,8 +2,10 @@ package com.simpleforapanda.safezone.paper.gametest;
 
 import com.simpleforapanda.safezone.data.ClaimCoordinates;
 import com.simpleforapanda.safezone.data.ClaimData;
+import com.simpleforapanda.safezone.data.GameplayConfig;
 import com.simpleforapanda.safezone.paper.runtime.PaperClaimStore;
 import com.simpleforapanda.safezone.paper.runtime.PaperRuntime;
+import com.simpleforapanda.safezone.paper.listener.PaperClaimVisualizationService;
 import com.simpleforapanda.safezone.paper.listener.PaperProtectionListener;
 import com.simpleforapanda.safezone.text.RefusalLimiter;
 import org.bukkit.Bukkit;
@@ -16,6 +18,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.Ageable;
 import org.bukkit.block.data.Powerable;
 import org.bukkit.block.data.type.Chest;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
@@ -47,7 +50,9 @@ public final class ProtectionTestPlugin extends JavaPlugin {
 
 	private final List<String> results = new ArrayList<>();
 	private World world;
+	private PaperRuntime runtime;
 	private PaperClaimStore claims;
+	private PaperClaimVisualizationService outlines;
 	private TestPlayer stranger;
 	private Player player;
 
@@ -78,7 +83,11 @@ public final class ProtectionTestPlugin extends JavaPlugin {
 		Object plugin = Bukkit.getPluginManager().getPlugin("SafeZone");
 		Field runtime = plugin.getClass().getDeclaredField("runtime");
 		runtime.setAccessible(true);
-		this.claims = ((PaperRuntime) runtime.get(plugin)).services().claimStore();
+		this.runtime = (PaperRuntime) runtime.get(plugin);
+		this.claims = this.runtime.services().claimStore();
+		Field outlines = PaperRuntime.class.getDeclaredField("claimVisualizationService");
+		outlines.setAccessible(true);
+		this.outlines = (PaperClaimVisualizationService) outlines.get(this.runtime);
 		this.world = Bukkit.getWorlds().getFirst();
 		this.world.setStorm(false); // Rain puts fires out, which would break the fire checks.
 		for (int chunkX = (X >> 4) - 1; chunkX <= (X >> 4) + 1; chunkX++) {
@@ -92,6 +101,7 @@ public final class ProtectionTestPlugin extends JavaPlugin {
 		this.player.teleport(at(4, 1, 2).getLocation());
 		Bukkit.getScheduler().runTaskLater(this, () -> guarded(() -> {
 			runTests();
+			testOutlines();
 			finish();
 		}), 60L);
 	}
@@ -342,6 +352,49 @@ public final class ProtectionTestPlugin extends JavaPlugin {
 		record("/sz reload keeps the claims", exists(owned));
 		console("sz removeall Stranger confirm");
 		record("/sz removeall confirm removes them", !exists(owned));
+	}
+
+	/** Both outline styles, and that the displays behind the glowing lines stay private and get cleaned up. */
+	private void testOutlines() throws Exception {
+		reset();
+		claim();
+		hold(Material.GOLDEN_HOE, Material.AIR);
+
+		useOutlineStyle(GameplayConfig.OUTLINE_LINES);
+		this.outlines.refreshPlayer(this.player);
+		var displays = this.world.getEntitiesByClass(BlockDisplay.class);
+		record("glowing lines outline a claim", this.outlines.shownLines(this.player) >= 8
+			&& displays.size() == this.outlines.shownLines(this.player) && this.outlines.shownBlocks(this.player) == 0);
+		record("only the viewer sees the glowing lines, and they are not saved", displays.stream().allMatch(display ->
+			this.player.canSee(display) && !display.isVisibleByDefault() && !display.isPersistent()));
+
+		displays.iterator().next().remove();
+		this.outlines.refreshPlayer(this.player);
+		record("a removed line comes back", this.world.getEntitiesByClass(BlockDisplay.class).size() == displays.size());
+
+		useOutlineStyle("Blocks"); // Any capitalization works.
+		this.outlines.refreshPlayer(this.player);
+		record("the ghost block style replaces the lines", this.outlines.shownBlocks(this.player) > 0
+			&& this.world.getEntitiesByClass(BlockDisplay.class).isEmpty());
+
+		useOutlineStyle(GameplayConfig.OUTLINE_LINES);
+		this.outlines.refreshPlayer(this.player);
+		boolean switchedBack = this.outlines.shownBlocks(this.player) == 0 && this.outlines.shownLines(this.player) > 0;
+		hold(Material.AIR, Material.AIR);
+		this.outlines.refreshPlayer(this.player);
+		record("putting the wand away removes the lines", switchedBack && this.world.getEntitiesByClass(BlockDisplay.class).isEmpty());
+	}
+
+	/** Edits config.json and reloads it, as an admin would. */
+	private void useOutlineStyle(String style) throws java.io.IOException {
+		Path file = Path.of("plugins", "SafeZone", "config.json");
+		String config = Files.readString(file);
+		String changed = config.replaceFirst("\"outlineStyle\": \"\\w+\"", "\"outlineStyle\": \"" + style + "\"");
+		if (!changed.contains("\"outlineStyle\": \"" + style + "\"")) {
+			throw new IllegalStateException("config.json has no outlineStyle: " + config);
+		}
+		Files.writeString(file, changed);
+		this.runtime.services().configService().load();
 	}
 
 	private void clickMenu(int slot) {

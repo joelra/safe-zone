@@ -25,7 +25,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
-import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -144,7 +143,7 @@ public final class WandRangeGameTest {
 				wandHandler.clearPlayer(player.getUUID());
 			}
 			visualization.tick(helper.getLevel().getServer());
-			Set<?> outline = shownMarkers(visualization, player);
+			Set<?> outline = visualization.shownLines(player);
 			if (!outline.equals(last[0])) {
 				changes[0]++;
 				last[0] = outline;
@@ -189,15 +188,71 @@ public final class WandRangeGameTest {
 		SafeZoneGameTestSupport.succeed(helper);
 	}
 
-	private static Set<?> shownMarkers(ClaimVisualizationManager visualization, ServerPlayer player) {
-		try {
-			Field field = ClaimVisualizationManager.class.getDeclaredField("activePreviews");
-			field.setAccessible(true);
-			Map<?, ?> outline = (Map<?, ?>) ((Map<?, ?>) field.get(visualization)).get(player.getUUID());
-			return outline == null ? Set.of() : Set.copyOf(outline.keySet());
-		} catch (ReflectiveOperationException exception) {
-			throw new IllegalStateException(exception);
+	@GameTest(skyAccess = true)
+	public void outlineStaysOnTopOfWaterAndAtTheFootOfTrees(GameTestHelper helper) {
+		BlockPos ground = new BlockPos(3, 1, 3);
+		helper.setBlock(ground, Blocks.STONE);
+		helper.setBlock(ground.above(1), Blocks.OAK_LOG);
+		helper.setBlock(ground.above(2), Blocks.MUSHROOM_STEM);
+		helper.setBlock(ground.above(3), Blocks.OAK_LEAVES);
+		requireTop(helper, ground, 1, "a tree");
+
+		helper.setBlock(ground.above(1), Blocks.WATER);
+		helper.setBlock(ground.above(2), Blocks.WATER);
+		requireTop(helper, ground, 3, "water under leaves");
+
+		helper.setBlock(ground.above(3), Blocks.OAK_PLANKS); // Control: a building is not a tree.
+		requireTop(helper, ground, 4, "planks");
+		for (int y = 1; y <= 3; y++) {
+			helper.setBlock(ground.above(y), Blocks.AIR);
 		}
+		SafeZoneGameTestSupport.succeed(helper);
+	}
+
+	private static void requireTop(GameTestHelper helper, BlockPos ground, int expected, String what) {
+		BlockPos position = helper.absolutePos(ground);
+		int above = ClaimVisualizationManager.surfaceTop(helper.getLevel(), position.getX(), position.getZ()) - position.getY();
+		if (above != expected) {
+			throw new IllegalStateException("The outline is " + above + " blocks above the ground at " + what + ", not " + expected);
+		}
+	}
+
+	@GameTest(skyAccess = true)
+	public void outlineStyleSwitchesWithoutLeavingTheOldOneBehind(GameTestHelper helper) {
+		for (int x = 0; x < 8; x++) {
+			for (int z = 0; z < 8; z++) {
+				helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+			}
+		}
+		ServerPlayer player = SafeZoneGameTestSupport.playerAt(helper, new Vec3(3.5, 1, 6.5));
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOLDEN_HOE));
+		lookAt(player, player.getEyePosition().add(0, 1, 0));
+		ClaimManager manager = ClaimManager.getInstance();
+		ClaimWandHandler wandHandler = new ClaimWandHandler(manager);
+		ClaimVisualizationManager visualization = new ClaimVisualizationManager(manager, wandHandler);
+		wandHandler.handleUseOn(player, helper.getLevel(), helper.absolutePos(new BlockPos(1, 0, 1)));
+
+		var original = manager.getGameplayConfig();
+		try {
+			for (String style : new String[] {GameplayConfig.OUTLINE_LINES, GameplayConfig.OUTLINE_BLOCKS, GameplayConfig.OUTLINE_LINES}) {
+				var config = original.copy();
+				config.outlineStyle = style;
+				manager.updateGameplayConfig(config);
+				visualization.refreshPlayer(player);
+				boolean blocks = style.equals(GameplayConfig.OUTLINE_BLOCKS);
+				if (visualization.shownBlocks(player).isEmpty() == blocks || visualization.shownLines(player).isEmpty() != blocks) {
+					throw new IllegalStateException("Style " + style + " shows " + visualization.shownBlocks(player).size()
+						+ " ghost blocks and " + visualization.shownLines(player).size() + " lines");
+				}
+			}
+		} finally {
+			manager.updateGameplayConfig(original);
+		}
+		visualization.clearPlayer(player);
+		if (!visualization.shownLines(player).isEmpty()) {
+			throw new IllegalStateException("Clearing the player left lines behind");
+		}
+		SafeZoneGameTestSupport.succeed(helper);
 	}
 
 	@GameTest

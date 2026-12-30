@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### What's new
+
+- **Glowing claim outlines**: claims are now outlined with glowing lines along their exact edge and a tall post on each corner. You can see them through hills and trees, and they no longer disappear or jump when you walk under trees or dive
+- **Prefer the old look?** Set `outlineStyle` to `blocks` in `config.json` and run `/sz reload` to keep the ghost blocks
+
 ## 1.7.2 — 2026-12-29
 
 Important protection fixes, claim names, and the same commands and messages on Fabric and Paper. Recommended for every server.

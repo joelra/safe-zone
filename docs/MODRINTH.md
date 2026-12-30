@@ -130,7 +130,8 @@ Safe Zone stores gameplay and ops settings together in one pretty-printed `confi
 - `wandRemoveConfirmSeconds` — `5`
 - `commandRemoveConfirmSeconds` — `10`
 - `wandSelectionRangeBlocks` — `64`; `0` uses the maximum (512). Higher values cost slightly more server time for each player holding the wand
-- `wandOutlineStep` — `4` blocks between outline markers
+- `outlineStyle` — `lines` for glowing claim outlines, or `blocks` for ghost blocks
+- `wandOutlineStep` — `4` blocks between ghost blocks
 - `wandConfirmDisplaySeconds` — `3`
 
 ### Ops defaults
