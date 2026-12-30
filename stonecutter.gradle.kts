@@ -11,7 +11,7 @@ stonecutter active "26.4.1" /* [SC] DO NOT EDIT */
 // Convenience run tasks that dispatch to whichever version is currently active,
 // so you don't have to spell out node paths like :fabric:26.4.1:runServer.
 for (node in stonecutter.tree.nodes) {
-    if (node.metadata != stonecutter.current) continue
+    if (node.metadata != stonecutter.active) continue
     when (node.branch.id) {
         "fabric" -> mapOf(
             "runActiveFabricServer" to "runServer",

@@ -9,11 +9,11 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 //? if <26.4
-/*import net.minecraft.world.entity.player.Player;*/
+//import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.AbstractWindCharge;
 import net.minecraft.world.level.ServerExplosion;
 //? if <26.4
-/*import net.minecraft.world.phys.Vec3;*/
+//import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -23,7 +23,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 //? if <26.4
-/*import java.util.Map;*/
+//import java.util.Map;
 
 @Mixin(ServerExplosion.class)
 public abstract class ServerExplosionMixin {

@@ -11,7 +11,7 @@ pluginManagement {
 }
 
 plugins {
-    id("dev.kikugie.stonecutter") version "0.9.7"
+    id("dev.kikugie.stonecutter") version "0.10.2"
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
     // Loom + loom-back-compat are only applied in the `fabric` branch. Declaring them
     // here (apply false) puts them on the classpath via pluginManagement repositories
